@@ -2446,11 +2446,11 @@ Scenario("the name everywhere the player sees it", function()
 	local ns = BootQuiet()
 	eq(ADDON_NAME, "ClearView", "the folder")
 	eq(ns.title, "ClearView", "the title")
-	eq(TOC_VERSION, "1.0.0", "the version")
+	eq(TOC_VERSION, "1.0.1", "the version")
 	Slash("status")
 	ok(string.find(LastChat(), "ClearView", 1, true) == nil, "(the status's second line has no prefix)")
 	Slash("help")
-	ok(ChatCount("|cffffd100ClearView|r: version 1.0.0. Commands (|cffffd100/cv|r or |cffffd100/clearview|r):") == 1, "the chat prefix and the version")
+	ok(ChatCount("|cffffd100ClearView|r: version 1.0.1. Commands (|cffffd100/cv|r or |cffffd100/clearview|r):") == 1, "the chat prefix and the version")
 	eq(ClearViewMinimapButton ~= nil, true, "the minimap button's frame")
 	ClearViewMinimapButton.scripts.OnEnter(ClearViewMinimapButton)
 	eq(GameTooltip.lines[1], "ClearView", "the button's tooltip")
@@ -2471,6 +2471,64 @@ Scenario("ClearView's own icon on the minimap button and in the window", functio
 	eq(ClearViewMinimapButton.icon.texture, path, "the minimap button shows it")
 	Window(ns)
 	eq(ClearViewOptions.PortraitContainer.portrait.texture, path, "the window's portrait")
+end)
+
+-- The user's report (1.0.0, 2026-12-02): the icon on the minimap button and in
+-- the window's portrait is not centred.
+local function IconCentre(button)
+	local point, relativeTo, relativePoint, x, y = button.icon:GetPoint(1)
+	return point, relativeTo, relativePoint, x, y
+end
+
+Scenario("the minimap icon sits round in the middle of the button's ring", function()
+	local ns = BootQuiet()
+	local button = ClearViewMinimapButton
+	eq(button.border:GetWidth(), 50, "the newer minimap: the ring art at 50 px")
+	local point, relativeTo, relativePoint, x, y = IconCentre(button)
+	ok(point == "CENTER" and relativeTo == button and relativePoint == "TOPLEFT", "placed from the button's corner")
+	near(x, 50 * 0.3125, 0.01, "31% across the ring art (15.6 px), as the game's own frames place icons in it")
+	near(y, -50 * 0.297, 0.01, "30% down it (14.9 px): not the button's middle (15.5)")
+	eq(button.icon:GetNumPoints(), 1, "one anchor")
+	local c = button.icon.texCoord
+	ok(c and c[1] == 0.03 and c[2] == 0.97 and c[3] == 0.03 and c[4] == 0.97, "its middle 94%, so the round cut is all icon")
+	eq(button.icon:GetNumMaskTextures(), 1, "cut round")
+	local mask = button.icon.masks[1]
+	eq(mask.texture, "Interface\\CharacterFrame\\TempPortraitAlphaMask", "by the game's round mask")
+	ok(mask.wrap[1] == "CLAMPTOBLACKADDITIVE" and mask.wrap[2] == "CLAMPTOBLACKADDITIVE", "nothing outside the circle")
+	local mp, mrel = mask:GetPoint(1)
+	ok(mrel == button.icon, "over the icon exactly")
+	eq(button.icon.texture, ns.ICON, "the icon")
+	-- Still dims when hiding is off.
+	Slash("off")
+	ok(button.icon:IsDesaturated() and button.icon:GetAlpha() == 0.45, "off: grey and dimmed")
+end)
+
+Scenario("the minimap icon on an older minimap: the ring art at 53 px", function()
+	local ns = Boot({ db = { welcomed = true }, before = M.UseLegacyClient })
+	local button = ClearViewMinimapButton
+	eq(button.border:GetWidth(), 53, "the older size")
+	local _, _, _, x, y = IconCentre(button)
+	near(x, 53 * 0.3125, 0.01, "31% across")
+	near(y, -53 * 0.297, 0.01, "30% down")
+	eq(button.icon:GetNumPoints(), 1, "one anchor (the older layout's corner anchor is gone)")
+	eq(button.icon:GetNumMaskTextures(), 1, "cut round")
+	eq(#ClearViewDB.errors, 0, "no error")
+end)
+
+Scenario("the window's portrait: the icon's middle in the middle of the round opening", function()
+	local ns = BootQuiet()
+	Window(ns)
+	local c = ClearViewOptions.PortraitContainer.portrait.texCoord
+	ok(c ~= nil, "the portrait's coordinates are set")
+	local left, right, top, bottom = c[1], c[2], c[3], c[4]
+	-- The template: a 62 px picture, its round opening from x 2 to 60 and y 0 to 58.
+	local function X(u) return (u - left) / (right - left) * 62 end
+	local function Y(v) return (v - top) / (bottom - top) * 62 end
+	near(X(0.5), 31, 0.01, "across: the opening's middle (31)")
+	near(Y(0.5), 29, 0.01, "down: the opening's middle (29), not the picture's (31)")
+	near((2 - 0) / 62 * (right - left) + left, 0.03, 0.001, "the opening starts 3% into the icon")
+	near(58 / 62 * (bottom - top) + top, 0.97, 0.001, "and ends 3% before its edge")
+	near(right - left, bottom - top, 1e-9, "not stretched")
 end)
 
 Scenario("one spelling, ClearView, in everything the player reads", function()

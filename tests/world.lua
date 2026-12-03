@@ -263,6 +263,7 @@ modern.ButtonFrameTemplate = function(f)
 	f.CloseButton:SetScript("OnClick", function() error("the game's close button: HideUIPanel") end)
 	f.SetTitle = function(self, text) self.TitleContainer.TitleText:SetText(text) end
 	f.SetPortraitToAsset = function(self, texture) self.PortraitContainer.portrait:SetTexture(texture) end
+	f.SetPortraitTexCoord = function(self, ...) self.PortraitContainer.portrait:SetTexCoord(...) end
 end
 modern.TabSystemTemplate = function(f)
 	f.tabs = {}
@@ -328,7 +329,11 @@ function M.UseLegacyClient()
 	M.legacy = true
 	M.noAtlases = true
 	MinimalSliderWithSteppersMixin = nil
+	AddonCompartmentFrame = nil -- an older minimap: the button's ring art drawn at its older size
 end
+
+-- The newer minimap has the addon compartment button (WoW Forever does: dump).
+AddonCompartmentFrame = CreateFrame("Button", "AddonCompartmentFrame", UIParent)
 
 -- ---------------------------------------------------------------------------
 -- The game's frames that can fade

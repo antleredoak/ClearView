@@ -12,6 +12,7 @@ Used by name while the game runs; none of it is shipped with the addon. All of i
 
 - The minimap button's frame: the game's tracking-button border, background and highlight (file IDs 136430, 136467, 136477).
 - The settings window: the templates `ButtonFrameTemplate`, `WowStyle1DropdownTemplate`, `UIPanelButtonTemplate`, and on older clients `DefaultPanelTemplate` and `UICheckButtonTemplate`; the atlases `checkbox-minimal`, `checkmark-minimal` and `Options_HorizontalDivider`; the chat window's resize grip (`Interface\ChatFrame\UI-ChatIM-SizeGrabber-Up`, `-Down` and `-Highlight`); the tick-box sound.
+- The round mask that cuts the icon to fit the minimap button's ring (`Interface\CharacterFrame\TempPortraitAlphaMask`).
 
 ## Facts taken from other projects
 

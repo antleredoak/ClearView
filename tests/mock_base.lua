@@ -199,6 +199,16 @@ function Texture:SetVertexColor(...) self.vertexColor = { ... } end
 function Texture:SetBlendMode(m) self.blend = m end
 function Texture:SetDrawLayer(l) self.layer = l end
 
+-- A mask: SetTexture(path, wrapH, wrapV); a texture shows only where its masks are.
+local MaskTexture = Class("MaskTexture", Region)
+function MaskTexture:SetTexture(t, wrapH, wrapV) self.texture = t; self.wrap = { wrapH, wrapV }; return true end
+function Texture:AddMaskTexture(mask)
+	assert(getmetatable(mask) == MaskTexture, "AddMaskTexture: not a mask texture")
+	self.masks = self.masks or {}
+	self.masks[#self.masks + 1] = mask
+end
+function Texture:GetNumMaskTextures() return #(self.masks or {}) end
+
 local FontString = Class("FontString", Region)
 function FontString:SetText(t) self.text = t ~= nil and tostring(t) or nil end
 function FontString:GetText() return self.text end
@@ -245,6 +255,11 @@ function Frame:CreateTexture(name, layer)
 	local t = setmetatable({ parent = self, name = name, layer = layer }, Texture)
 	if name then _G[name] = t end
 	return t
+end
+function Frame:CreateMaskTexture(name, layer)
+	local m = setmetatable({ parent = self, name = name, layer = layer }, MaskTexture)
+	if name then _G[name] = m end
+	return m
 end
 function Frame:CreateFontString(name, layer, template)
 	local f = setmetatable({ parent = self, name = name, layer = layer, font = template }, FontString)

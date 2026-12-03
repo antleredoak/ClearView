@@ -274,6 +274,18 @@ M = [
     ("Options.lua", "\tgrip:SetPoint(\"BOTTOMRIGHT\", panel, \"BOTTOMRIGHT\", -6, 6)", "\tgrip:SetPoint(\"TOPRIGHT\", panel, \"TOPRIGHT\", -6, -6)"),
     ("Options.lua", "\tgrip:SetFrameLevel(panel:GetFrameLevel() + 10)", "\tgrip:SetFrameLevel(panel:GetFrameLevel())"),
     ("Options.lua", "\t\tpanel:SetSize(ns.WINDOW.width, ns.WINDOW.height)", "\t\tpanel:SetSize(ns.WINDOW.minWidth, ns.WINDOW.minHeight)"),
+    # The icon centred: in the minimap button's ring, and in the window's portrait
+    ("Core.lua", "local RING_X, RING_Y = 0.3125, 0.297", "local RING_X, RING_Y = 0.31, 0.31"),
+    ("Core.lua", "\ticon:SetPoint(\"CENTER\", button, \"TOPLEFT\", size * RING_X, -size * RING_Y)", "\ticon:SetPoint(\"CENTER\", button, \"CENTER\", 0, 0)"),
+    ("Core.lua", "\ticon:ClearAllPoints()\n\ticon:SetPoint", "\ticon:SetPoint"),
+    ("Core.lua", "\ticon:SetTexCoord(0.03, 0.97, 0.03, 0.97)", "\ticon:SetTexCoord(0.05, 0.95, 0.05, 0.95)"),
+    ("Core.lua", "\t\ticon:AddMaskTexture(mask)", "\t\t-- not masked"),
+    ("Core.lua", "TempPortraitAlphaMask\"\nns.RING_X", "TempPortraitMask\"\nns.RING_X"),
+    ("Core.lua", "\t\tmask:SetTexture(ROUND_MASK, \"CLAMPTOBLACKADDITIVE\", \"CLAMPTOBLACKADDITIVE\")", "\t\tmask:SetTexture(ROUND_MASK)"),
+    ("Core.lua", "\t\tmask:SetAllPoints(icon)", "\t\tmask:SetAllPoints(button)"),
+    ("Core.lua", "\tns.Safe(\"minimap button\", FitIcon, ns.button)\n", "\n"),
+    ("Options.lua", "\t\t\t\tpcall(frame.SetPortraitTexCoord, frame, PORTRAIT_COORDS[1], PORTRAIT_COORDS[2], PORTRAIT_COORDS[3], PORTRAIT_COORDS[4])", "\t\t\t\t-- left as it is"),
+    ("Options.lua", "local PORTRAIT_COORDS = { 0.03 - 2 * 0.94 / 58, 0.03 + 60 * 0.94 / 58, 0.03, 0.03 + 62 * 0.94 / 58 }", "local PORTRAIT_COORDS = { 0.03 - 2 * 0.94 / 58, 0.03 + 60 * 0.94 / 58, 0, 62 * 0.94 / 58 }"),
 ]
 
 def Try(item):

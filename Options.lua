@@ -31,6 +31,9 @@ local Options = {}
 ns.Options = Options
 
 local INSET_TOP, INSET_BOTTOM = 60, 26 -- the inset's place in the window (ButtonFrameTemplate)
+-- The icon in the window's portrait: left, right, top, bottom. The opening (x 2
+-- to 60, y 0 to 58 of the 62 px picture) shows the icon from 3% to 97%.
+local PORTRAIT_COORDS = { 0.03 - 2 * 0.94 / 58, 0.03 + 60 * 0.94 / 58, 0.03, 0.03 + 62 * 0.94 / 58 }
 local INSET_SIDES = 10 -- the inset's left and right edges, together
 local TOP = 40 -- the list's title line
 local COLUMN_LEFT, COLUMN_GAP, COLUMN_RIGHT = 8, 6, 8 -- the columns' margins in the inset
@@ -483,6 +486,12 @@ local function NewWindow()
 		Options.modern.frame = true
 		if type(frame.SetPortraitToAsset) == "function" then
 			pcall(frame.SetPortraitToAsset, frame, ns.ICON)
+			-- The portrait's round opening is 58 px wide in a 62 px picture and
+			-- sits 2 px above its middle (the template's mask: +2, 0 to -2, +4):
+			-- fit the icon's middle 94% into the opening, centred on it.
+			if type(frame.SetPortraitTexCoord) == "function" then
+				pcall(frame.SetPortraitTexCoord, frame, PORTRAIT_COORDS[1], PORTRAIT_COORDS[2], PORTRAIT_COORDS[3], PORTRAIT_COORDS[4])
+			end
 		end
 		if type(frame.CloseButton) == "table" then
 			frame.CloseButton:SetScript("OnClick", function()
@@ -782,6 +791,11 @@ end
 -- Every row with a name (for tests: does each name have room?).
 function Options.AllRows()
 	return rows
+end
+
+-- The portrait's texture coordinates (for tests).
+function Options.PortraitCoords()
+	return PORTRAIT_COORDS
 end
 
 -- Back to the default size (the reset).

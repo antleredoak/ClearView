@@ -568,10 +568,39 @@ ns.TEST_TEXT = TEST_TEXT
 -- The minimap button
 -- ---------------------------------------------------------------------------
 
--- ClearView's own icon, drawn by tests/make_textures.py: a misty pane
--- wiped clear in a gold-rimmed circle. Addon list, minimap button, window.
+-- ClearView's own icon, drawn by tests/make_textures.py: a white sunset symbol
+-- on a blue-to-violet rounded square with see-through corners. Addon list,
+-- minimap button, window.
 local MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\"
 ns.ICON = MEDIA .. "ClearView"
+
+-- The minimap button's ring art (the game's tracking border) does not have its
+-- ring in the middle of the picture: the game's own frames put the icon 31%
+-- across and 30% down it (the group loot spec ring, the help plate ring, the
+-- world map's tracking pins). The shared button centres the icon on the button,
+-- a little below the ring's middle. So the icon goes to the ring's middle,
+-- cut round like the ring's opening, its rounded-square edges just outside.
+local RING_X, RING_Y = 0.3125, 0.297
+local ROUND_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+ns.RING_X, ns.RING_Y = RING_X, RING_Y
+
+local function FitIcon(button)
+	local icon, border = button.icon, button.border
+	local size = border and ns.Plain(border:GetWidth())
+	if not icon or not size or size <= 0 then
+		return
+	end
+	icon:ClearAllPoints()
+	icon:SetPoint("CENTER", button, "TOPLEFT", size * RING_X, -size * RING_Y)
+	icon:SetTexCoord(0.03, 0.97, 0.03, 0.97)
+	if type(button.CreateMaskTexture) == "function" and type(icon.AddMaskTexture) == "function" then
+		local mask = button:CreateMaskTexture()
+		mask:SetTexture(ROUND_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		mask:SetAllPoints(icon)
+		icon:AddMaskTexture(mask)
+		button.iconMask = mask
+	end
+end
 
 local function OnOff(value)
 	return value and "|cff40ff40on|r" or "|cffff4040off|r"
@@ -629,6 +658,7 @@ local function CreateButton()
 			tooltip:AddLine("|cffffd100Right-click|r to turn hiding " .. (ns.settings.enabled and "off" or "on"), 0.8, 0.8, 0.8)
 		end,
 	})
+	ns.Safe("minimap button", FitIcon, ns.button)
 	ShowButtonState()
 end
 

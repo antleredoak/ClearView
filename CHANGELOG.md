@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 (2026-12-02)
+
+- The icon now sits in the middle of the minimap button's ring, cut round to fit it, and in the middle of the settings window's round portrait.
+
 ## 1.0.0 (2026-12-02)
 
 First release.
