@@ -1,0 +1,8 @@
+package-as: ClearView
+
+ignore:
+  - tests
+  - docs
+  - .luacheckrc
+  - .gitignore
+  - .pkgmeta

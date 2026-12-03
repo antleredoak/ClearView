@@ -1,0 +1,100 @@
+<p align="center"><img src="docs/logo.png" width="128" alt="ClearView icon"></p>
+
+# ClearView
+
+Hides your action bars, and any other part of the screen you pick, until you need them: in combat, under the pointer, or when you type or get a message.
+
+Made for **World of Warcraft: Forever** (interface 16001).
+
+## Features
+
+- **Pick what hides.** The settings window lists 31 parts of the screen in 9 groups. Tick a part, a whole group, or everything. The action bars are ticked to start with.
+
+  | Group | Parts |
+  |---|---|
+  | Action bars | Main bar, Bars 2 to 8, Stance bar, Pet bar, Totem bar |
+  | Unit frames | Player, Pet frame, Target, Focus, Party, Raid |
+  | Buffs and debuffs | Buffs, Debuffs |
+  | Combat tools | Cooldown manager, Swing timers, Damage meter |
+  | Chat | Chat windows, Chat buttons |
+  | Minimap | Minimap, Group finder eye |
+  | Quests | Quest tracker |
+  | Menu and bags | Micro menu, Bag bar |
+  | Status bars | Status bar 1, Status bar 2 |
+
+- **One switch.** Right-click the minimap button to turn hiding on or off.
+- **They come back when you need them:**
+  - **in combat** (on by default), and for a few seconds **after a fight** if you like;
+  - while the game's **Edit Mode** is open;
+  - **under the pointer**: a hidden part shows while you point at it, then hides again 2 seconds after the pointer leaves (you can change the delay);
+  - a hidden **chat** shows **while you type** and for 10 seconds **after a new message**. You choose whether player messages, the game's messages (and other addons') or your typing count, and how long it stays.
+- **Test (5 s)** hides the captured parts for five seconds, so you can see what it looks like.
+- The settings window is in the game's own style. **Drag its bottom right corner** to make it bigger or smaller; it remembers its size.
+
+## Install
+
+- From **CurseForge**: install it for the **Forever** game version.
+- By hand: put the `ClearView` folder in `World of Warcraft\_forever_\Interface\AddOns`, then start the game (or restart it if it was running).
+
+## Use
+
+- **Click** the minimap button for the settings; **right-click** it to turn hiding on or off. Drag it to move it around the minimap.
+- About five seconds after your first login, one line in chat tells you this.
+
+### Commands
+
+`/cv` or `/clearview`:
+
+| Command | What it does |
+|---|---|
+| `/cv` | Opens the settings window |
+| `/cv on`, `off`, `toggle` | Turns hiding on or off |
+| `/cv test` | Hides the captured parts for 5 seconds |
+| `/cv add <part>`, `remove <part>` | Captures a part, a group or `all`, or lets it go |
+| `/cv list` | Names every part and group, captured ones in green |
+| `/cv combat on`, `off` | Captured parts show in combat, or stay hidden |
+| `/cv combat stay <seconds>` | How long they stay after a fight: 0, 2, 5, 10, 20 or 30 |
+| `/cv hover on`, `off` | A captured part shows under the pointer, or not |
+| `/cv hover stay <seconds>` | How long it stays after the pointer leaves: 0, 1, 2, 3, 5 or 10 |
+| `/cv chat` | What brings a captured chat back: `typing`, `players`, `game` with `on` or `off`, and `stay <5, 10, 20, 30 or 60>` |
+| `/cv minimap on`, `off` | Shows or hides the minimap button |
+| `/cv status` | What is hiding now, and why |
+| `/cv reset` | Every setting back to how it came |
+| `/cv debug` | What to send when something is wrong |
+| `/cv help` | The list of commands |
+
+## What the game allows
+
+- In combat, addons may not show, hide, move or change the mouse handling of the game's action bars and unit frames. They may change how see-through they are. So ClearView hides by **opacity only**: a hidden part is still there. Its **key bindings work**, and its **buttons still take clicks** where they are.
+- A frame the game marks as forbidden is never touched.
+- Another window lying on top of a hidden part stops the pointer from bringing it back.
+- The combat log window's lines do not bring the chat back. ClearView never reads what a message says, only whose it is.
+- A part another addon has moved somewhere else, or replaced, may not be found. `/cv list` marks parts that are not on screen.
+
+## Privacy
+
+ClearView saves only its own settings, account-wide, in `ClearViewDB` in your SavedVariables folder: which parts are captured, the settings, where the minimap button sits, the settings window's size, and the last 20 errors it met (for `/cv debug`). It sends nothing anywhere: no chat messages, no addon messages, no network.
+
+## Development
+
+The `tests` folder (left out of the packaged addon) runs the addon in a stand-in client, offline:
+
+- `run.py`: every scenario, plus a random soak. Needs Python 3 and [lupa](https://pypi.org/project/lupa/) (Lua 5.1).
+- `static.py`: checks every function, widget method, template, font, event and texture the addon names against the client, using [ForeverAPI](https://github.com/zmarotrix/ForeverAPI) and Blizzard's UI source ([wow-ui-source](https://github.com/Gethe/wow-ui-source), branch `forever`).
+- `mutate.py`: breaks one line at a time and checks the suite notices.
+- `make_textures.py`: draws the icon (needs Pillow and numpy); `--check` compares it with the shipped file, and `--png docs/logo.png` writes the 512 px logo.
+
+```
+git clone --depth 1 https://github.com/zmarotrix/ForeverAPI
+git clone --depth 1 --branch forever https://github.com/Gethe/wow-ui-source
+python3 tests/run.py --addon . --ui wow-ui-source/Interface/AddOns
+python3 tests/static.py --addon . --api ForeverAPI/docs/api.json --ui wow-ui-source/Interface/AddOns
+python3 tests/mutate.py --addon . --ui wow-ui-source/Interface/AddOns
+luacheck .
+```
+
+## License and credits
+
+MIT; see [LICENSE](LICENSE). Credits are in [CREDITS.md](CREDITS.md).
+
+World of Warcraft and Blizzard Entertainment are trademarks or registered trademarks of Blizzard Entertainment, Inc. in the U.S. and/or other countries. ClearView is not affiliated with or endorsed by Blizzard Entertainment.

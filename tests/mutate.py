@@ -1,0 +1,309 @@
+# SPDX-License-Identifier: MIT
+"""Mutation check for ClearView: break one line at a time and see that the suite notices.
+
+Usage:  python3 mutate.py --addon <ClearView folder> --ui <wow-ui-source>/Interface/AddOns [--soak 600] [--jobs N]
+
+Not listed, as equivalent in the stand-in:
+  - the Edit Mode callbacks' own flag (Moments.InEditMode asks the game first, and the
+    stand-in always answers);
+  - the Elements.Scan in Fader.Wake (the game's events and the 2-second rescan find
+    the same frames);
+  - "not started" in the slash command (before login the saved data is not there either);
+  - the tick box's value from get() rather than GetChecked() (the game ticks the box
+    before OnClick; both agree except on "some", where both tick);
+  - ns.Plain on the chat type's number in Moments (the real client refuses a
+    secret used as a table key; the stand-in's secret is a table, which Lua allows);
+  - the Moments.WatchChat in Fader.Wake (every change that captures the chat
+    also runs it through the 2-second rescan and the game's chat-window events, within
+    the time a test waits); the focus-gained callback's typedAt (the next look notes the
+    typing anyway, and typing shows the chat whatever typedAt says).
+"""
+import argparse, concurrent.futures, os, pathlib, shutil, subprocess, sys, tempfile
+
+_p = argparse.ArgumentParser()
+_p.add_argument("--addon", required=True)
+_p.add_argument("--ui", required=True)
+_p.add_argument("--soak", type=int, default=600)
+_p.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+_a = _p.parse_args()
+SRC = pathlib.Path(_a.addon).resolve()
+HERE = pathlib.Path(__file__).resolve().parent
+NAME = next(SRC.glob("*.toc")).stem
+
+M = [
+    # Core: combat, saved data
+    ("Core.lua", "\tinCombat = value\n", "\tinCombat = false\n"),
+    ("Core.lua", "\tCombatChanged(false)\nend)", "\tCombatChanged(true)\nend)"),
+    ("Core.lua", "\t\tif ns.DEFAULTS[key] == nil then\n\t\t\ts[key] = nil", "\t\tif false then\n\t\t\ts[key] = nil"),
+    ("Core.lua", "\t\tif type(s[key]) ~= type(default) then", "\t\tif s[key] == nil then"),
+    ("Core.lua", "\t\tif not ns.Elements.Get(key) then\n\t\t\tcaptured[key] = nil", "\t\tif false then\n\t\t\tcaptured[key] = nil"),
+    ("Core.lua", "if type(captured[element.key]) ~= \"boolean\" then", "if captured[element.key] == nil then"),
+    ("Core.lua", "local DEFAULT_ANGLE = 285", "local DEFAULT_ANGLE = 105"),
+    ("Core.lua", "\tdb.minimap.hide = db.minimap.hide == true", "\tdb.minimap.hide = db.minimap.hide"),
+    ("Core.lua", "\tif not ns.db.welcomed then\n\t\tns.db.welcomed = true", "\tif not ns.db.welcomed then\n\t\tns.db.welcomed = false"),
+    # Core: setters
+    ("Core.lua", "\t\tbutton.icon:SetDesaturated(not on)", "\t\tbutton.icon:SetDesaturated(false)"),
+    ("Core.lua", "\t\tbutton.icon:SetAlpha(on and 1 or 0.45)", "\t\tbutton.icon:SetAlpha(1)"),
+    ("Core.lua", "\t\tbutton.border:SetDesaturated(not on)", "\t\tbutton.border:SetDesaturated(false)"),
+    ("Core.lua", "\tns.SetFlag(\"enabled\", not ns.settings.enabled)", "\tns.SetFlag(\"enabled\", true)"),
+    ("Core.lua", "\tns.db.captured[key] = value and true or false\n", "\tns.db.captured[key] = true\n"),
+    ("Core.lua", "\t\t\tnone = false", "\t\t\tnone = none"),
+    ("Core.lua", "\tif all then\n\t\treturn true", "\tif all and false then\n\t\treturn true"),
+    ("Core.lua", "\t\tns.db.captured[element.key] = element.captured", "\t\tns.db.captured[element.key] = false"),
+    ("Core.lua", "\tns.db.minimap.angle = DEFAULT_ANGLE\n\tif ns.button then", "\tif ns.button then"),
+    ("Core.lua", "\tif ns.Moments.TestLeft() then\n\t\tns.Moments.StopTest()", "\tif false then\n\t\tns.Moments.StopTest()"),
+    ("Core.lua", "\telseif ns.CountCaptured() == 0 then\n\t\tresult = \"none\"", "\telseif false then\n\t\tresult = \"none\""),
+    ("Core.lua", "\telseif ns.Moments.InEditMode() then\n\t\tresult = \"editmode\"", "\telseif false then\n\t\tresult = \"editmode\""),
+    # Core: words
+    ("Core.lua", ".. (ns.settings.combat and (\" (shown in combat\" .. after .. \").\") or \".\"))", ".. \".\")"),
+    ("Core.lua", "\t\t\ttooltip:AddLine(\"Hiding: ON\", 0.25, 1, 0.25)", "\t\t\ttooltip:AddLine(\"Hiding: OFF\", 0.25, 1, 0.25)"),
+    ("Core.lua", "return (string.gsub(tostring(text), \"|\", \"||\"))", "return tostring(text)"),
+    ("Core.lua", "if string.find(string.lower(element.label), text, 1, true) or string.find(element.key, text, 1, true) then",
+     "if string.find(string.lower(element.label), text) or string.find(element.key, text) then"),
+    ("Core.lua", "\tif not saidError then\n\t\tsaidError = true", "\tif not saidError then\n\t\tsaidError = false"),
+    ("Core.lua", "\t\tprint(PREFIX .. \"ran into an error (\" .. Echo(where)", "\t\tprint(PREFIX .. \"ran into an error (\" .. tostring(where)"),
+    ("Core.lua", "\telseif command == \"debug\" then\n\t\tPrintDebug()", "\telseif command == \"debug\" then\n\t\tPrintStatus()"),
+    ("Core.lua", "\telseif text == \"off\" or text == \"no\"", "\telseif text == \"no\""),
+    ("Core.lua", "\t\tns.SetGroupCaptured(target.key, value)", "\t\tns.SetGroupCaptured(\"all\", value)"),
+    ("Core.lua", "\t\tns.Print(TEST_TEXT[ns.Test()])", "\t\tns.Test()"),
+    # Elements
+    ("Elements.lua", "ns.Known(ns.Call(frame.IsForbidden, frame)) == true then", "ns.Known(ns.Call(frame.IsForbidden, frame)) ~= false then"),
+    ("Elements.lua", "\tif rec.factor and rec.factor < 1 then\n\t\tSetAlphaOf(frame, rec.base * rec.factor)", "\tif false then\n\t\tSetAlphaOf(frame, rec.base * rec.factor)"),
+    ("Elements.lua", "\trec.base = math.max(0, math.min(1, value))", "\trec.base = rec.base"),
+    ("Elements.lua", "\tlocal value = ns.Plain(alpha)\n\tif not rec or not value then", "\tlocal value = alpha\n\tif not rec then"),
+    ("Elements.lua", "rec = { base = base and math.max(0, math.min(1, base)) or 1 }", "rec = { base = 1 }"),
+    ("Elements.lua", "\t\trec.factor = nil\n\t\tSetAlphaOf(frame, rec.base)", "\t\trec.factor = nil\n\t\tSetAlphaOf(frame, 1)"),
+    ("Elements.lua", "\t\t\tif rec.factor ~= factor then", "\t\t\tif rec.factor == nil then"),
+    ("Elements.lua", "\t\t\tif not keep[frame] then\n\t\t\t\tRelease(frame)", "\t\t\tif false then\n\t\t\t\tRelease(frame)"),
+    ("Elements.lua", "\t\tlist[#list + 1] = name .. \"Tab\"\n", "\n"),
+    # Moments
+    ("Moments.lua", "\t\tif active ~= nil then\n\t\t\treturn active", "\t\tif false then\n\t\t\treturn active"),
+    ("Moments.lua", "testUntil = GetTime() + (tonumber(seconds) or TEST_SECONDS)", "testUntil = GetTime() + 1"),
+    ("Moments.lua", "\ttestUntil = 0\n\tWake()", "\tWake()"),
+    ("Moments.lua", "\tif left > 0 then\n\t\treturn left", "\tif left > -1 then\n\t\treturn left"),
+    # Fader
+    ("Fader.lua", "\tif not s.enabled and not testLeft then", "\tif not s.enabled then"),
+    ("Fader.lua", "\t\ttarget = 1\n\t\twhy = \"Edit Mode", "\t\ttarget = 0\n\t\twhy = \"Edit Mode"),
+    ("Fader.lua", "\t\t\tif s.combat and ns.InCombat() then", "\t\t\tif ns.InCombat() then"),
+    ("Fader.lua", "\t\tif ns.db.captured[element.key] then\n\t\t\tany = true", "\t\tif true then\n\t\t\tany = true"),
+    ("Fader.lua", "local FADE_OUT = 0.5", "local FADE_OUT = 0.05"),
+    ("Fader.lua", "local FADE_IN = 0.15", "local FADE_IN = 1"),
+    ("Fader.lua", "\t\t\t\tnow = 1 -- the game showed it fully until now", "\t\t\t\tnow = target"),
+    ("Fader.lua", "\t\tLookAndStep(0)\n\t\tself:Hide()", "\t\tself:Hide()"),
+    ("Fader.lua", "\tif Active() then\n\t\tmoving = true\n\t\tdriver:Show()", "\tif true then\n\t\tmoving = true\n\t\tdriver:Show()"),
+    ("Fader.lua", "\tif sinceLook >= LOOK_EVERY then", "\tif false then"),
+    ("Fader.lua", "\t\tif wrong and missed[key] >= 2 and not warned[key] then", "\t\tif wrong and missed[key] >= 200 and not warned[key] then"),
+    ("Fader.lua", "math.abs(alpha - rec.base * rec.factor) > 0.02 then", "math.abs(alpha - rec.base * rec.factor) > 2 then"),
+    ("Fader.lua", "\t\t\twarned[key] = true\n", "\n"),
+    ("Fader.lua", "ns.db.captured[key] and not ns.Elements.Found(element) and not warned.missingMain then", "ns.db.captured[key] and false and not warned.missingMain then"),
+    ("Fader.lua", "\t\tif verify >= VERIFY_EVERY then", "\t\tif verify >= 500 then"),
+    # Options
+    ("Options.lua", "\t\tlocal value = get() ~= true", "\t\tlocal value = get() == true"),
+    ("Options.lua", "\t\tcheck.mark:SetShown(value ~= false)", "\t\tcheck.mark:SetShown(value == true)"),
+    ("Options.lua", "\t\tcheck.mark:SetAlpha(value == nil and 0.4 or 1)", "\t\tcheck.mark:SetAlpha(1)"),
+    ("Options.lua", "\t\tns.SetGroupCaptured(category.key, value)", "\t\tns.SetGroupCaptured(\"all\", value)"),
+    ("Options.lua", "\t\treturn ns.db.captured[element.key] == true", "\t\treturn true"),
+    ("Options.lua", "\t\tif mouseButton == \"LeftButton\" and self.check then", "\t\tif self.check then"),
+    ("Options.lua", "\t\tColor(row.text, ns.Elements.Found(row.element) and WHITE or GREY)", "\t\tColor(row.text, WHITE)"),
+    ("Options.lua", "\t\trow.count:SetText(n .. \"/\" .. #row.category.elements)", "\t\trow.count:SetText(\"\")"),
+    ("Options.lua", "\t\t\tframe.CloseButton:SetScript(\"OnClick\", function()\n\t\t\t\tframe:Hide()", "\t\t\tframe.CloseButton:SetScript(\"OnClick\", function()\n\t\t\t\t-- nothing"),
+    ("Options.lua", "\t\ttinsert(UISpecialFrames, \"ClearViewOptions\")", "\t\t-- not closed by Escape"),
+    ("Options.lua", "\t\ttestButton:SetEnabled(ns.CountCaptured() > 0 and not ns.Moments.InEditMode())", "\t\ttestButton:SetEnabled(true)"),
+    ("Options.lua", "\t\tif sinceStatus >= 0.2 then", "\t\tif false then"),
+    ("Options.lua", "\t\tif row.element and not ns.Elements.Found(row.element) then", "\t\tif false then"),
+    ("Options.lua", "\t\tmasterText:SetText(\"Hiding: OFF\")", "\t\tmasterText:SetText(\"Hiding: ON\")"),
+    ("Options.lua", "\t\tmasterText:SetTextColor(1, 0.3, 0.3)", "\t\tmasterText:SetTextColor(0.25, 1, 0.25)"),
+    ("Options.lua", "\t\tns.Safe(\"options\", ns.Test)", "\t\tns.Safe(\"options\", ns.Moments.StopTest)"),
+    ("Options.lua", "\t\tend, ns.SetMinimapShown)", "\t\tend, function() end)"),
+    ("Options.lua", "\t\t\tns.SetFlag(\"combat\", value)", "\t\t\tns.SetFlag(\"combat\", true)"),
+    ("Options.lua", "\tcountText:SetText(ns.CountCaptured() .. \" of \" .. #ns.Elements.List() .. \" captured\")", "\tcountText:SetText(\"\")"),
+    # the chat comes back while you type and after a new message
+    ("Core.lua", "\tchatTyping = true, -- a captured chat shows while you type", "\tchatTyping = false, -- a captured chat shows while you type"),
+    ("Core.lua", "\tchatGame = true, -- ... and after", "\tchatGame = false, -- ... and after"),
+    ("Core.lua", "\tchatStay = 10, -- seconds", "\tchatStay = 20, -- seconds"),
+    ("Core.lua", "ns.STAY_CHOICES = { 5, 10, 20, 30, 60 }", "ns.STAY_CHOICES = { 5, 10, 20, 30, 60, 7 }"),
+    ("Core.lua", "\telseif seconds == 60 then\n\t\treturn \"1 min\"", "\telseif false then\n\t\treturn \"1 min\""),
+    ("Core.lua", "\t\tif not ns.IsChoice(key, s[key]) then\n\t\t\ts[key] = ns.DEFAULTS[key]", "\t\tif false then\n\t\t\ts[key] = ns.DEFAULTS[key]"),
+    ("Core.lua", "\tif not ns.IsChoice(key, value) then\n\t\treturn false\n\tend\n\tns.settings[key] = value", "\tif value == nil then\n\t\treturn false\n\tend\n\tns.settings[key] = value"),
+    ("Core.lua", "\tns.settings[key] = value\n\tChanged()", "\tns.settings[key] = value"),
+    ("Core.lua", "\t\tif value == choice then\n\t\t\treturn true", "\t\tif value == value then\n\t\t\treturn true"),
+    # after a fight
+    ("Core.lua", "\tcombatStay = 0, -- ...", "\tcombatStay = 2, -- ..."),
+    ("Core.lua", "ns.COMBAT_STAY_CHOICES = { 0, 2, 5, 10, 20, 30 }", "ns.COMBAT_STAY_CHOICES = { 0, 2, 5, 10, 20, 30, 60 }"),
+    ("Core.lua", "\tif seconds == 0 then\n\t\treturn \"At once\"", "\tif false then\n\t\treturn \"At once\""),
+    ("Core.lua", "\tif inCombat and not value then\n\t\tcombatEndedAt = GetTime()", "\tif not value then\n\t\tcombatEndedAt = GetTime()"),
+    ("Core.lua", "\tif inCombat or not combatEndedAt then\n\t\treturn nil", "\tif not combatEndedAt then\n\t\treturn nil"),
+    ("Core.lua", "local left = combatEndedAt + ns.settings.combatStay - (now or GetTime())", "local left = combatEndedAt + 5 - (now or GetTime())"),
+    ("Core.lua", "\tif left > 0 then\n\t\treturn left\n\tend\n\treturn nil\nend\n\n-- Reads the state", "\tif left > -1 then\n\t\treturn left\n\tend\n\treturn nil\nend\n\n-- Reads the state"),
+    ("Core.lua", "\t\tif word == \"stay\" or word == \"after\" or word == \"time\" then\n\t\t\tlocal seconds", "\t\tif word == \"stay\" then\n\t\t\tlocal seconds"),
+    ("Core.lua", "\t\t\tif not ns.SetCombatStay(seconds) then", "\t\t\tif not ns.SetStay(seconds) then"),
+    ("Core.lua", "(ns.settings.combat and \".\" or \" (once \"", "(true and \".\" or \" (once \""),
+    ("Core.lua", "local after = ns.settings.combatStay > 0 and", "local after = false and"),
+    ("Core.lua", "\treturn ns.SetChoice(\"combatStay\", seconds)", "\treturn ns.SetChoice(\"chatStay\", seconds)"),
+    ("Fader.lua", "\t\t\tlocal after = s.combat and ns.AfterCombatLeft(now)", "\t\t\tlocal after = ns.AfterCombatLeft(now)"),
+    ("Fader.lua", "\t\t\telseif after then\n\t\t\t\ttarget = 1", "\t\t\telseif false then\n\t\t\t\ttarget = 1"),
+    ("Options.lua", "\t\t\tbutton:SetText(ns.StayLabel(ns.settings[key]))", "\t\t\tbutton:SetText(ns.StayLabel(ns.settings.chatStay))"),
+    ("Options.lua", "\t\t\tfor _, seconds in ipairs(ns.CHOICES[key]) do", "\t\t\tfor _, seconds in ipairs(ns.STAY_CHOICES) do"),
+    ("Core.lua", "\tgame = \"chatGame\", system = \"chatGame\",", "\tgame = \"chatPlayers\", system = \"chatGame\","),
+    ("Core.lua", "\tif word == \"stay\" or word == \"time\" then", "\tif word == \"stay\" then"),
+    ("Core.lua", "\t\tif not ns.Moments.ChatCaptured() then\n\t\t\tprint(", "\t\tif false then\n\t\t\tprint("),
+    ("Core.lua", "\t\tns.Print(\"no chat setting called \\\"\" .. Echo(word)", "\t\tns.Print(\"no chat setting called \\\"\" .. word"),
+    ("Core.lua", "\tns.SetFlag(key, onoff)\n\tns.Print(\"hidden chat", "\tns.Print(\"hidden chat"),
+    ("Core.lua", "\telseif command == \"chat\" then\n\t\tHandleChat(rest)", "\telseif command == \"chat\" then\n\t\tPrintStatus()"),
+    ("Core.lua", "\tprint(\"  \" .. ChatLine())\nend", "\tend"),
+    # Elements
+    ("Elements.lua", "\t\tlist[#list + 1] = name .. \"EditBox\"\n", "\n"),
+    # Moments: whose message
+    ("Moments.lua", "\tBN_WHISPER = true, BN_WHISPER_INFORM = true, PARTY = true,", "\tBN_WHISPER = true, BN_WHISPER_INFORM = true, PARTY = false,"),
+    ("Moments.lua", "\tif text and string.sub(text, 1, 9) == \"CHAT_MSG_\" then", "\tif false then"),
+    ("Moments.lua", "\t\t\t\tif n and type(chatType) == \"string\" then\n\t\t\t\t\ttypeOfNumber[n] = chatType", "\t\t\t\tif false then\n\t\t\t\t\ttypeOfNumber[n] = chatType"),
+    ("Moments.lua", "(PLAYER_TYPES[chatType] or string.match(chatType, \"^CHANNEL%d+$\"))", "(PLAYER_TYPES[chatType])"),
+    ("Moments.lua", "\tif IsCombatLogWindow(frame) then\n\t\treturn\n\tend\n\tlastMessage", "\tif false then\n\t\treturn\n\tend\n\tlastMessage"),
+    ("Moments.lua", "\treturn COMBATLOG ~= nil and frame == COMBATLOG", "\treturn false"),
+    ("Moments.lua", "\tlastMessage[Moments.KindOf(number, event)] = GetTime()\n\tPoke()", "\tlastMessage[Moments.KindOf(number, event)] = GetTime()"),
+    ("Moments.lua", "\tif watched[frame] or type(frame)", "\tif type(frame)"),
+    ("Moments.lua", "or IsCombatLogWindow(frame) then\n\t\treturn\n\tend\n\twatched[frame] = true", "then\n\t\treturn\n\tend\n\twatched[frame] = true"),
+    ("Moments.lua", "\tif not ChatCaptured() then\n\t\treturn\n\tend\n\tif not watching", "\tif false then\n\t\treturn\n\tend\n\tif not watching"),
+    ("Moments.lua", "\t\tif type(FCF_OpenTemporaryWindow) == \"function\" then", "\t\tif false then"),
+    ("Moments.lua", "\treturn ns.db ~= nil and ns.GroupCaptured(\"chat\") ~= false", "\treturn ns.db ~= nil and ns.GroupCaptured(\"chat\") == true"),
+    # Moments: typing and the time after
+    ("Moments.lua", "\tif type(focus) == \"table\" and IsChatBox(focus) then", "\tif false then"),
+    ("Moments.lua", "\t\treturn text ~= nil and text ~= \"\"", "\t\treturn false"),
+    ("Moments.lua", "\t\tif _G[name .. \"EditBox\"] == box then", "\t\tif _G[name] == box then"),
+    ("Moments.lua", "\tif typing then\n\t\ttypedAt = now\n", "\tif typing then\n"),
+    ("Moments.lua", "\t\tif s.chatTyping then\n\t\t\treturn \"typing\"", "\t\tif true then\n\t\t\treturn \"typing\""),
+    ("Moments.lua", "\tUntil(s.chatTyping, typedAt)\n", "\n"),
+    ("Moments.lua", "\tUntil(s.chatPlayers, lastMessage.player)", "\tUntil(s.chatGame, lastMessage.player)"),
+    ("Moments.lua", "\tUntil(s.chatGame, lastMessage.game)", "\tUntil(true, lastMessage.game)"),
+    ("Moments.lua", "left = math.max(left, at + s.chatStay - now)", "left = math.max(left, at + 10 - now)"),
+    ("Moments.lua", "\tif left > 0 then\n\t\treturn \"after\", left", "\tif left > -1 then\n\t\treturn \"after\", left"),
+    ("Moments.lua", "\tEventRegistry:RegisterCallback(\"ChatFrame.OnEditBoxFocusLost\", function()\n\t\t\ttypedAt = GetTime()", "\tEventRegistry:RegisterCallback(\"ChatFrame.OnEditBoxFocusLost\", function()\n\t\t\t-- (nothing noted)"),
+    ("Moments.lua", "\t\tEventRegistry:RegisterCallback(\"ChatFrame.OnEditBoxFocusGained\", function()\n\t\t\ttypedAt = GetTime()\n\t\t\tPoke()", "\t\tEventRegistry:RegisterCallback(\"ChatFrame.OnEditBoxFocusGained\", function()\n\t\t\ttypedAt = GetTime()"),
+    ("Moments.lua", "\tns.On(\"UPDATE_CHAT_WINDOWS\", Moments.WatchChat)", "\t-- (not watched on the game's event)"),
+    ("Moments.lua", "\tns.On(\"UPDATE_FLOATING_CHAT_WINDOWS\", Moments.WatchChat)", "\t-- (not watched on the game's event)"),
+    # Fader: the rule
+    ("Fader.lua", "\t\t\tif hold == \"typing\" then\n\t\t\t\tchat = TYPING\n\t\t\tend\n\t\telse", "\t\t\tif false then\n\t\t\t\tchat = TYPING\n\t\t\tend\n\t\telse"),
+    ("Fader.lua", "\t\t\telseif hold then\n\t\t\t\tchat = string.format", "\t\t\telseif false then\n\t\t\t\tchat = string.format"),
+    ("Fader.lua", "\tsinceLook = LOOK_EVERY\n", "\n"),
+    ("Fader.lua", "\t\t\tns.Safe(\"chat\", ns.Moments.WatchChat)\n\t\t\tmoving = true", "\t\t\tmoving = true"),
+    # Options: the chat settings
+    ("Options.lua", "\t\t\t\t\tns.Safe(\"options\", ns.SetChoice, key, value)", "\t\t\t\t\tns.Safe(\"options\", ns.SetChoice, key, 10)"),
+    ("Options.lua", "\t\t\tif not (type(self.IsMenuOpen) == \"function\" and self:IsMenuOpen()) then", "\t\t\tif true then"),
+    ("Options.lua", "\t\t\t\treturn ns.settings[key] == value", "\t\t\t\treturn value == 10"),
+    ("Options.lua", "\t\t\treturn choices[i % #choices + 1]", "\t\t\treturn choices[i]"),
+    ("Options.lua", "\tChatSetting(\"chatGame\", \"For game messages\",", "\tChatSetting(\"chatPlayers\", \"For game messages\","),
+    ("Options.lua", "\t\t\tColor(row.text, row.dimWhen() and GREY or WHITE)", "\t\t\tColor(row.text, WHITE)"),
+    ("Options.lua", "\t\tif row.dimWhen and row.dimWhen() then", "\t\tif false then"),
+    ("Options.lua", "\t\tif not row.keepColor then\n\t\t\tColor(row.text", "\t\tif true then\n\t\t\tColor(row.text"),
+    ("Options.lua", "\t\t\treturn not ns.settings.combat\n\t\tend, \"Show in combat is off", "\t\t\treturn false\n\t\tend, \"Show in combat is off"),
+    ("Options.lua", "local function ChatNotCaptured()\n\treturn not ns.Moments.ChatCaptured()", "local function ChatNotCaptured()\n\treturn false"),
+    ("Fader.lua", "\t\t\tlocal isChat = chat ~= nil and element.category.key == \"chat\"", "\t\t\tlocal isChat = chat ~= nil"),
+    ("Fader.lua", "\t\tif anyChat then\n\t\t\twhy = why .. \"; \" .. chat", "\t\tif false then\n\t\t\twhy = why .. \"; \" .. chat"),
+    ("Core.lua", "\thover = true, -- a captured part", "\thover = false, -- a captured part"),
+    ("Core.lua", "\thoverStay = 2, -- ...", "\thoverStay = 3, -- ..."),
+    ("Core.lua", "ns.HOVER_STAY_CHOICES = { 0, 1, 2, 3, 5, 10 }", "ns.HOVER_STAY_CHOICES = { 0, 1, 2, 3, 4, 5, 10 }"),
+    ("Core.lua", "\treturn ns.SetChoice(\"hoverStay\", seconds)", "\treturn ns.SetChoice(\"combatStay\", seconds)"),
+    ("Core.lua", "\telseif command == \"hover\" or command == \"mouseover\" then", "\telseif command == \"hover\" then"),
+    ("Core.lua", "\t\tif not ns.SetHoverStay(seconds) then", "\t\tif not ns.SetCombatStay(seconds) then"),
+    ("Core.lua", "\tns.SetFlag(\"hover\", onoff)\n", "\n"),
+    ("Core.lua", "(s.hoverStay > 0 and (ns.StayLabel(s.hoverStay) .. \" after it leaves.\") or \"as soon as it leaves.\")", "(ns.StayLabel(s.hoverStay) .. \" after it leaves.\")"),
+    ("Core.lua", "\tprint(\"  \" .. HoverLine())\n\tprint(\"  \" .. ChatLine())", "\tprint(\"  \" .. ChatLine())"),
+    ("Core.lua", "\tprint(\"  Pointer: \" .. Echo(ns.Moments.HoverInfo()) .. \". \" .. HoverLine())\n", "\n"),
+    ("Elements.lua", "\tif type(focus) ~= \"table\" or focus == WorldFrame then", "\tif type(focus) ~= \"table\" then"),
+    ("Elements.lua", "\tlocal focus = type(foci) == \"table\" and foci[1] or nil", "\tlocal focus = nil"),
+    ("Elements.lua", "\t\telseif frame == ancestor then\n\t\t\treturn true", "\t\telseif false then\n\t\t\treturn true"),
+    ("Elements.lua", "\t\tframe = ns.Call(frame.GetParent, frame)", "\t\tframe = nil"),
+    ("Elements.lua", "\t\tif ns.Known(ns.Call(frame.IsVisible, frame)) == true then\n\t\t\tif focus ~= nil then", "\t\tif true then\n\t\t\tif focus ~= nil then"),
+    ("Elements.lua", "\t\t\t\tif Inside(focus, frame) then", "\t\t\t\tif ns.Known(ns.Call(frame.IsMouseOver, frame)) == true then"),
+    ("Elements.lua", "\t\t\telseif ns.Known(ns.Call(frame.IsMouseOver, frame)) == true then\n\t\t\t\treturn true", "\t\t\telseif false then\n\t\t\t\treturn true"),
+    ("Moments.lua", "\t\tpointer[key] = { over = true }\n\t\treturn s.hover and \"over\" or nil", "\t\tpointer[key] = { over = true }\n\t\treturn \"over\""),
+    ("Moments.lua", "\t\trec.over = nil\n\t\trec.leftAt = now", "\t\trec.over = nil"),
+    ("Moments.lua", "\tif s.hover and rec and rec.leftAt then", "\tif rec and rec.leftAt then"),
+    ("Moments.lua", "local left = rec.leftAt + s.hoverStay - now", "local left = rec.leftAt + 2 - now"),
+    ("Moments.lua", "\t\tif left > 0 then\n\t\t\treturn \"after\", left", "\t\tif left > -1 then\n\t\t\treturn \"after\", left"),
+    ("Moments.lua", "\tif key then\n\t\tpointer[key] = nil\n\telse\n\t\tpointer = {}", "\tif key then\n\t\tpointer[key] = nil\n\telse\n\t\t-- (kept)"),
+    ("Moments.lua", "\tif key then\n\t\tpointer[key] = nil\n\telse", "\tif key then\n\t\t-- (kept)\n\telse"),
+    ("Fader.lua", "\t\tns.Moments.ForgetPointer()\n", "\n"),
+    ("Fader.lua", "\t\t\tns.Moments.ForgetPointer(element.key)\n", "\n"),
+    ("Fader.lua", "\t\t\tif hold then\n\t\t\t\twanted[element.key] = 1", "\t\t\tif false then\n\t\t\t\twanted[element.key] = 1"),
+    ("Fader.lua", "\t\tif pointed then\n\t\t\twhy = why .. \"; \" .. pointed", "\t\tif false then\n\t\t\twhy = why .. \"; \" .. pointed"),
+    ("Fader.lua", "\tlocal focus = target ~= nil and ns.Elements.MouseFocus() or nil", "\tlocal focus = nil"),
+    ("Options.lua", "\t\t\tns.SetFlag(\"hover\", value)", "\t\t\tns.SetFlag(\"hover\", true)"),
+    ("Options.lua", "\t\t\treturn not ns.settings.hover\n\t\tend, \"Show on mouse-over is off", "\t\t\treturn false\n\t\tend, \"Show on mouse-over is off"),
+    ("Core.lua", "SLASH_CLEARVIEW1 = \"/cv\"", "SLASH_CLEARVIEW1 = \"/cview\""),
+    ("Core.lua", "ns.title = \"ClearView\"", "ns.title = \"ClearVue\""),
+    ("Core.lua", "local PREFIX = \"|cffffd100ClearView|r: \"", "local PREFIX = \"|cffffd100ClearVue|r: \""),
+    ("Core.lua", "ns.BUTTON_NAME = \"ClearViewMinimapButton\"", "ns.BUTTON_NAME = \"ClearVueMinimapButton\""),
+    ("Core.lua", "ns.ICON = MEDIA .. \"ClearView\"", "ns.ICON = MEDIA .. \"Clearview\""),
+    ("Core.lua", "local MEDIA = \"Interface\\\\AddOns\\\\\" .. ADDON_NAME", "local MEDIA = \"Interface\\\\AddOns\\\\\" .. \"ClearVue\""),
+    # Saved data: only what this version knows
+    ("Core.lua", "\t\tif not KNOWN[key] then\n\t\t\tdb[key] = nil", "\t\tif false then\n\t\t\tdb[key] = nil"),
+    ("Core.lua", "local SCHEMA = 1", "local SCHEMA = 2"),
+    ("Core.lua", "\t\tif not ns.Elements.Get(key) then\n\t\t\tcaptured[key] = nil", "\t\tif false then\n\t\t\tcaptured[key] = nil"),
+    # The settings window: bigger, resizable, its size kept
+    ("Core.lua", "ns.WINDOW = { width = 780, height = 600,", "ns.WINDOW = { width = 640, height = 540,"),
+    ("Core.lua", "minWidth = 710, minHeight = 540,", "minWidth = 600, minHeight = 540,"),
+    ("Core.lua", "maxWidth = 1600, maxHeight = 1100 }", "maxWidth = 1600, maxHeight = 2000 }"),
+    ("Core.lua", "\"settings\", \"captured\", \"minimap\", \"window\", \"errors\"", "\"settings\", \"captured\", \"minimap\", \"errors\""),
+    ("Core.lua", "\t\tdb.window[dim[1]] = Finite(value) and", "\t\tdb.window[dim[1]] = type(value) == \"number\" and"),
+    ("Core.lua", "and math.floor(math.max(dim[2], math.min(dim[3], value)) + 0.5) or nil", "and value or nil"),
+    ("Core.lua", "\t\tif key ~= \"width\" and key ~= \"height\" then\n\t\t\tdb.window[key] = nil", "\t\tif false then\n\t\t\tdb.window[key] = nil"),
+    ("Core.lua", "\tif not Finite(width) or not Finite(height) then\n\t\treturn false", "\tif not width or not height then\n\t\treturn false"),
+    ("Core.lua", "\tns.db.window.width = math.floor(math.max(w.minWidth, math.min(w.maxWidth, width)) + 0.5)", "\tns.db.window.width = math.floor(width + 0.5)"),
+    ("Core.lua", "\tns.db.window.height = math.floor(math.max(w.minHeight, math.min(w.maxHeight, height)) + 0.5)", "\tns.db.window.height = height"),
+    ("Core.lua", "\tns.db.window = {}\n\tns.Options.ResetSize()", "\tns.Options.ResetSize()"),
+    ("Core.lua", "\tns.db.window = {}\n\tns.Options.ResetSize()", "\tns.db.window = {}"),
+    ("Options.lua", "\tlocal width, height = ns.db.window.width or w.width, ns.db.window.height or w.height", "\tlocal width, height = w.width, w.height"),
+    ("Options.lua", "\t\twidth = math.max(w.minWidth, math.min(width, math.floor(screenWidth - 20)))", "\t\twidth = math.min(width, math.floor(screenWidth))"),
+    ("Options.lua", "\t\theight = math.max(w.minHeight, math.min(height, math.floor(screenHeight - 40)))", "\t\theight = math.min(height, math.floor(screenHeight - 40))"),
+    ("Options.lua", "\tcolumnWidth = math.floor(room / 3)", "\tcolumnWidth = 200"),
+    ("Options.lua", "\t\tcolumnX[i] = COLUMN_LEFT + (i - 1) * (columnWidth + COLUMN_GAP)", "\t\tcolumnX[i] = COLUMN_LEFT + (i - 1) * columnWidth"),
+    ("Options.lua", "\trow.text:SetWidth(columnWidth - row.indent - BOX - 8 - row.reserve)", "\trow.text:SetWidth(columnWidth - row.indent - BOX - 8)"),
+    ("Options.lua", "\"GameFontNormal\", COUNT_WIDTH)", "\"GameFontNormal\")"),
+    ("Options.lua", "\"GameFontHighlight\", STAY_WIDTH + 4)", "\"GameFontHighlight\", 30)"),
+    ("Options.lua", "local COUNT_WIDTH = 30", "local COUNT_WIDTH = 10"),
+    ("Options.lua", "\t\tns.Safe(\"options\", Relayout)", "\t\t-- not laid out again"),
+    ("Options.lua", "\tfor _, row in ipairs(rows) do\n\t\tPlaceRow(row)", "\tfor _, row in ipairs({}) do\n\t\tPlaceRow(row)"),
+    ("Options.lua", "\tpanel:SetResizable(true)", "\tpanel:SetResizable(false)"),
+    ("Options.lua", "\tpcall(panel.SetResizeBounds, panel, w.minWidth, w.minHeight, w.maxWidth, w.maxHeight)", "\t-- no limits"),
+    ("Options.lua", "\t\tif mouseButton == \"LeftButton\" then\n\t\t\tpanel:StartSizing", "\t\tif true then\n\t\t\tpanel:StartSizing"),
+    ("Options.lua", "\t\t\tpanel:StartSizing(\"BOTTOMRIGHT\")", "\t\t\tpanel:StartMoving()"),
+    ("Options.lua", "\t\tpanel:StopMovingOrSizing()\n\t\tns.Safe(\"options\", SaveSize)", "\t\tns.Safe(\"options\", SaveSize)"),
+    ("Options.lua", "\t\tpanel:StopMovingOrSizing()\n\t\tns.Safe(\"options\", SaveSize)", "\t\tpanel:StopMovingOrSizing()"),
+    ("Options.lua", "\tgrip:SetNormalTexture(GRIP .. \"Up\")", "\tgrip:SetNormalTexture(GRIP .. \"Down\")"),
+    ("Options.lua", "\tgrip:SetPoint(\"BOTTOMRIGHT\", panel, \"BOTTOMRIGHT\", -6, 6)", "\tgrip:SetPoint(\"TOPRIGHT\", panel, \"TOPRIGHT\", -6, -6)"),
+    ("Options.lua", "\tgrip:SetFrameLevel(panel:GetFrameLevel() + 10)", "\tgrip:SetFrameLevel(panel:GetFrameLevel())"),
+    ("Options.lua", "\t\tpanel:SetSize(ns.WINDOW.width, ns.WINDOW.height)", "\t\tpanel:SetSize(ns.WINDOW.minWidth, ns.WINDOW.minHeight)"),
+]
+
+def Try(item):
+    i, (fname, old, new) = item
+    tmp = pathlib.Path(tempfile.mkdtemp()) / NAME
+    try:
+        shutil.copytree(SRC, tmp, ignore=shutil.ignore_patterns("tests"))
+        text = (tmp / fname).read_text()
+        if text.count(old) != 1:
+            return i, f"pattern found {text.count(old)} times in {fname}: {old[:60]!r}"
+        (tmp / fname).write_text(text.replace(old, new))
+        r = subprocess.run([sys.executable, str(HERE / "run.py"), "--addon", str(tmp), "--ui", _a.ui, "--soak", str(_a.soak)],
+                           capture_output=True, text=True)
+        return i, None if r.returncode != 0 else f"NOT caught: {fname}: {old[:80]!r}"
+    finally:
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+
+
+# The suite must pass unbroken at this soak length first, or every mutation would
+# look caught (a soak coverage floor not met at 600 steps once did just that).
+_base = subprocess.run([sys.executable, str(HERE / "run.py"), "--addon", str(SRC), "--ui", _a.ui, "--soak", str(_a.soak)],
+                       capture_output=True, text=True)
+if _base.returncode != 0:
+    print(_base.stdout[-2000:])
+    sys.exit(f"the unbroken suite fails at --soak {_a.soak}: fix that first")
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=_a.jobs) as pool:
+    results = sorted(pool.map(Try, enumerate(M, 1)))
+missed = [(i, why) for i, why in results if why]
+for i, why in missed:
+    print(f"{i}: {why}")
+print(f"{len(M) - len(missed)} of {len(M)} caught")
+sys.exit(1 if missed else 0)
