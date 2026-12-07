@@ -2,7 +2,7 @@
 
 ## Original work
 
-All of ClearView's code, its tests and its icon are original, by AntleredOak, under the MIT license (see [LICENSE](LICENSE)). The icon (`Media/ClearView.tga`, and `docs/logo.png` at 512 px: a white sunset symbol on a blue-to-violet rounded square) is drawn from scratch by `tests/make_textures.py`; it uses no game art.
+All of ClearView's code, its tests and its icon are original, by AntleredOak, under the MIT license (see [LICENSE](LICENSE)). The icon (`Media/ClearView.tga`, and `docs/logo.png` at 512 px: a brass window cleared through mist onto a moonlit vale, painted in the style of the game's own icons) is drawn from scratch by `tests/make_textures.py`; it uses no game art.
 
 ClearView uses no libraries. The minimap button (`MinimapButton.lua`) is its own small code, shared with the author's other addons.
 

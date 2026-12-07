@@ -3,6 +3,7 @@ package-as: ClearView
 ignore:
   - tests
   - docs
+  - tools
   - .luacheckrc
   - .gitignore
   - .pkgmeta

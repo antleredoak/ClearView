@@ -4,6 +4,7 @@ __pycache__/
 
 # Built packages and test output
 *.zip
+/dist/
 /.release/
 globals.json
 

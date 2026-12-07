@@ -170,7 +170,8 @@ if m:
     parts = m.group(1).replace("/", "\\").split("\\")
     checked.add("icon " + m.group(1))
     if len(parts) > 3 and parts[0].lower() == "interface" and parts[1].lower() == "addons":
-        if parts[2] != ADDON.name:
+        # In the game the folder is named as the .toc is (a clone may sit in a folder of any name).
+        if parts[2] != tocs[0].stem:
             problems.append(f".toc: IconTexture points into another addon's folder ({parts[2]})")
         rel = ADDON.joinpath(*parts[3:])
         if not any(rel.with_name(rel.name + ext).exists() for ext in (".tga", ".blp")):

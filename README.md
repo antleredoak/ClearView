@@ -8,19 +8,19 @@ Made for **World of Warcraft: Forever** (interface 16001).
 
 ## Features
 
-- **Pick what hides.** The settings window lists 31 parts of the screen in 9 groups. Tick a part, a whole group, or everything. The action bars are ticked to start with.
+- **Pick what hides.** The settings window lists 32 parts of the screen in 9 groups. Tick a part, a whole group, or everything. The action bars are ticked to start with.
 
   | Group | Parts |
   |---|---|
-  | Action bars | Main bar, Bars 2 to 8, Stance bar, Pet bar, Totem bar |
-  | Unit frames | Player, Pet frame, Target, Focus, Party, Raid |
-  | Buffs and debuffs | Buffs, Debuffs |
-  | Combat tools | Cooldown manager, Swing timers, Damage meter |
-  | Chat | Chat windows, Chat buttons |
-  | Minimap | Minimap, Group finder eye |
-  | Quests | Quest tracker |
-  | Menu and bags | Micro menu, Bag bar |
-  | Status bars | Status bar 1, Status bar 2 |
+  | Action Bars | Main Bar, Bars 2 to 8, Stance Bar, Pet Bar, Totem Bar, Controller Bars |
+  | Unit Frames | Player, Pet Frame, Target, Focus, Party, Raid |
+  | Buffs and Debuffs | Buffs, Debuffs |
+  | Combat Tools | Cooldown Manager, Swing Timers, Damage Meter |
+  | Chat | Chat Windows, Chat Buttons |
+  | Minimap | Minimap, Group Finder Eye |
+  | Quests | Quest Tracker |
+  | Menu and Bags | Micro Menu, Bag Bar |
+  | Status Bars | Experience Bar, Reputation Bar |
 
 - **One switch.** Right-click the minimap button to turn hiding on or off.
 - **They come back when you need them:**
@@ -34,6 +34,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
 ## Install
 
 - From **CurseForge**: install it for the **Forever** game version.
+- From **GitHub**: download `ClearView-<version>.zip` from the [Releases](https://github.com/antleredoak/ClearView/releases) page and unzip it into the folder below.
 - By hand: put the `ClearView` folder in `World of Warcraft\_forever_\Interface\AddOns`, then start the game (or restart it if it was running).
 
 ## Use
@@ -77,21 +78,31 @@ ClearView saves only its own settings, account-wide, in `ClearViewDB` in your Sa
 
 ## Development
 
-The `tests` folder (left out of the packaged addon) runs the addon in a stand-in client, offline:
+The `tests` folder runs the addon in a stand-in client, offline (it is left out of the package, as are `docs`, `tools` and the dot-files):
 
 - `run.py`: every scenario, plus a random soak. Needs Python 3 and [lupa](https://pypi.org/project/lupa/) (Lua 5.1).
 - `static.py`: checks every function, widget method, template, font, event and texture the addon names against the client, using [ForeverAPI](https://github.com/zmarotrix/ForeverAPI) and Blizzard's UI source ([wow-ui-source](https://github.com/Gethe/wow-ui-source), branch `forever`).
 - `mutate.py`: breaks one line at a time and checks the suite notices.
-- `make_textures.py`: draws the icon (needs Pillow and numpy); `--check` compares it with the shipped file, and `--png docs/logo.png` writes the 512 px logo.
+- `make_textures.py`: draws the icon; `--check` compares it with the shipped file, and `--png docs/logo.png` writes the 512 px logo.
+
+The tools are pinned in `tests/requirements.txt`. The game's API and UI source go next to the repository, not in it:
 
 ```
-git clone --depth 1 https://github.com/zmarotrix/ForeverAPI
-git clone --depth 1 --branch forever https://github.com/Gethe/wow-ui-source
-python3 tests/run.py --addon . --ui wow-ui-source/Interface/AddOns
-python3 tests/static.py --addon . --api ForeverAPI/docs/api.json --ui wow-ui-source/Interface/AddOns
-python3 tests/mutate.py --addon . --ui wow-ui-source/Interface/AddOns
+pip install -r tests/requirements.txt
+git clone --depth 1 https://github.com/zmarotrix/ForeverAPI ../ForeverAPI
+git clone --depth 1 --branch forever https://github.com/Gethe/wow-ui-source ../wow-ui-source
+python3 tests/run.py --addon . --ui ../wow-ui-source/Interface/AddOns
+python3 tests/static.py --addon . --api ../ForeverAPI/docs/api.json --ui ../wow-ui-source/Interface/AddOns
+python3 tests/mutate.py --addon . --ui ../wow-ui-source/Interface/AddOns
 luacheck .
+python3 tools/package.py          # dist/ClearView-<version>.zip, the files players install
 ```
+
+### Builds and releases
+
+GitHub Actions (`.github/workflows/build.yml`) runs all of the above on every push and pull request, builds the zip and tests it unzipped. The zip is kept with each run.
+
+To release, raise `## Version:` in `ClearView.toc`, add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`, and push to `main`. Once the tests pass, the workflow publishes a GitHub release `v<version>` with the zip and that entry as its notes. A version that is released already is not released again.
 
 ## License and credits
 

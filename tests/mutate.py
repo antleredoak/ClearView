@@ -74,7 +74,6 @@ M = [
     ("Elements.lua", "rec = { base = base and math.max(0, math.min(1, base)) or 1 }", "rec = { base = 1 }"),
     ("Elements.lua", "\t\trec.factor = nil\n\t\tSetAlphaOf(frame, rec.base)", "\t\trec.factor = nil\n\t\tSetAlphaOf(frame, 1)"),
     ("Elements.lua", "\t\t\tif rec.factor ~= factor then", "\t\t\tif rec.factor == nil then"),
-    ("Elements.lua", "\t\t\tif not keep[frame] then\n\t\t\t\tRelease(frame)", "\t\t\tif false then\n\t\t\t\tRelease(frame)"),
     ("Elements.lua", "\t\tlist[#list + 1] = name .. \"Tab\"\n", "\n"),
     # Moments
     ("Moments.lua", "\t\tif active ~= nil then\n\t\t\treturn active", "\t\tif false then\n\t\t\treturn active"),
@@ -286,6 +285,25 @@ M = [
     ("Core.lua", "\tns.Safe(\"minimap button\", FitIcon, ns.button)\n", "\n"),
     ("Options.lua", "\t\t\t\tpcall(frame.SetPortraitTexCoord, frame, PORTRAIT_COORDS[1], PORTRAIT_COORDS[2], PORTRAIT_COORDS[3], PORTRAIT_COORDS[4])", "\t\t\t\t-- left as it is"),
     ("Options.lua", "local PORTRAIT_COORDS = { 0.03 - 2 * 0.94 / 58, 0.03 + 60 * 0.94 / 58, 0.03, 0.03 + 62 * 0.94 / 58 }", "local PORTRAIT_COORDS = { 0.03 - 2 * 0.94 / 58, 0.03 + 60 * 0.94 / 58, 0, 62 * 0.94 / 58 }"),
+    # The controller's action bars
+    ("Elements.lua", "frames = { \"GamepadMainActionBarFrame\" }, captured = true", "frames = { \"GamepadActionBarEditFrame\" }, captured = true"),
+    ("Elements.lua", "frames = { \"GamepadMainActionBarFrame\" }, captured = true", "frames = { \"GamepadMainActionBarFrame\" }, captured = false"),
+    ("Elements.lua", "{ key = \"gamepad\", label = \"Controller Bars\"", "{ key = \"gamepad\", label = \"Controller bars\""),
+    # The status bars follow their bars between the holders
+    ("Elements.lua", "ns.Plain(rawget(holder, \"shownBarIndex\")) == wanted", "ns.Plain(rawget(holder, \"shownBarIndex\")) ~= wanted"),
+    ("Elements.lua", "ns.Plain(rawget(holder, \"shownBarIndex\")) == wanted", "ns.Plain(rawget(holder, \"pendingBarToShowIndex\")) == wanted"),
+    ("Elements.lua", "frames = StatusBar(\"Experience\", 4)", "frames = StatusBar(\"Experience\", 1)"),
+    ("Elements.lua", "frames = StatusBar(\"Reputation\", 1)", "frames = StatusBar(\"Experience\", 4)"),
+    ("Elements.lua", "local wanted = (type(bars) == \"table\" and ns.Plain(rawget(bars, which))) or fallback", "local wanted = fallback + 0 * #which"),
+    ("Elements.lua", "StatusBar(\"Experience\", 4), follow = true,", "StatusBar(\"Experience\", 4),"),
+    ("Elements.lua", "\t\tif element.follow then\n\t\t\tRescan(element)", "\t\tif false then\n\t\t\tRescan(element)"),
+    ("Fader.lua", "\t\tns.Safe(\"follow\", ns.Elements.Follow)\n", "\n"),
+    ("Elements.lua", "\t\tif not keep[frame] then\n\t\t\tRelease(frame)", "\t\tif false then\n\t\t\tRelease(frame)"),
+    ("Core.lua", "\t\tif captured[new] == nil then\n\t\t\tcaptured[new] = captured[old]", "\t\tif true then\n\t\t\tcaptured[new] = captured[old]"),
+    ("Core.lua", "\t\t\tcaptured[new] = captured[old]\n", "\n"),
+    ("Core.lua", "{ status1 = \"experience\", status2 = \"reputation\" }", "{ status1 = \"reputation\", status2 = \"experience\" }"),
+    ("Elements.lua", "label = \"Experience Bar\"", "label = \"Status bar 1\""),
+    ("Elements.lua", "key = \"menu\", label = \"Menu and Bags\"", "key = \"menu\", label = \"Menu and bags\""),
 ]
 
 def Try(item):

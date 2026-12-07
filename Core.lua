@@ -331,6 +331,13 @@ local function InitDB()
 	end
 	-- Each part: captured or not; keys for parts this version does not know are dropped.
 	local captured = db.captured
+	-- The status bars' older names (1.0): the first holder was mostly experience.
+	-- (The old keys are dropped and odd values repaired just below.)
+	for old, new in pairs({ status1 = "experience", status2 = "reputation" }) do
+		if captured[new] == nil then
+			captured[new] = captured[old]
+		end
+	end
 	for key in pairs(captured) do
 		if not ns.Elements.Get(key) then
 			captured[key] = nil
@@ -568,8 +575,8 @@ ns.TEST_TEXT = TEST_TEXT
 -- The minimap button
 -- ---------------------------------------------------------------------------
 
--- ClearView's own icon, drawn by tests/make_textures.py: a white sunset symbol
--- on a blue-to-violet rounded square with see-through corners. Addon list,
+-- ClearView's own icon, painted by tests/make_textures.py in the style of the
+-- game's icons: a brass window cleared through mist onto a moonlit vale. Addon list,
 -- minimap button, window.
 local MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\"
 ns.ICON = MEDIA .. "ClearView"
@@ -579,7 +586,7 @@ ns.ICON = MEDIA .. "ClearView"
 -- across and 30% down it (the group loot spec ring, the help plate ring, the
 -- world map's tracking pins). The shared button centres the icon on the button,
 -- a little below the ring's middle. So the icon goes to the ring's middle,
--- cut round like the ring's opening, its rounded-square edges just outside.
+-- cut round like the ring's opening (the brass window's middle fills it).
 local RING_X, RING_Y = 0.3125, 0.297
 local ROUND_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 ns.RING_X, ns.RING_Y = RING_X, RING_Y

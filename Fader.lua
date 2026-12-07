@@ -187,6 +187,7 @@ driver:SetScript("OnUpdate", function(self, elapsed)
 	sinceLook = sinceLook + elapsed
 	if sinceLook >= LOOK_EVERY then
 		sinceLook = 0
+		ns.Safe("follow", ns.Elements.Follow)
 		local ok, err = pcall(Look)
 		if not ok then
 			ns.ReportOnce("look", err)

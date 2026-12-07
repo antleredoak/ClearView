@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 (2026-12-07)
+
+- The controller's action bars (the bars the game shows when you play with a controller) are a part of their own, Controller Bars, captured with the other action bars.
+- Status bar 1 and Status bar 2 are now the Experience Bar and the Reputation Bar. Each follows its own bar, wherever the game puts it: the game swaps the two holders when you watch a faction while you level. What you had captured is kept.
+- Parts and groups are named in Title Case, as the game's Edit Mode names its frames.
+- A new icon, painted in the style of the game's own icons: a brass window cleared through the mist onto a moonlit vale.
+
 ## 1.0.1 (2026-12-02)
 
 - The icon now sits in the middle of the minimap button's ring, cut round to fit it, and in the middle of the settings window's round portrait.

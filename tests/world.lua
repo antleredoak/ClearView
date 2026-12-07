@@ -423,7 +423,37 @@ M.GAME_FRAME_NAMES = {
 	"GeneralDockManager", "ChatFrameMenuButton", "ChatFrameChannelButton", "ChatFrameToggleVoiceDeafenButton",
 	"ChatFrameToggleVoiceMuteButton", "QuickJoinToastButton", "MinimapCluster", "QueueStatusButton", "ObjectiveTrackerFrame",
 	"MicroMenuContainer", "BagsBar", "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer",
+	"GamepadMainActionBarFrame",
 }
+
+-- The status bars (Blizzard_StatusTrackingBar): the game's list of bars, and
+-- which bar each of the two holders shows (by name, or nil for none).
+local BARS = { None = -1, Reputation = 1, Honor = 2, Artifact = 3, Experience = 4, Azerite = 5, HouseFavor = 6 }
+StatusTrackingBarInfo = { BarsEnum = BARS }
+M.statusBars = { "Reputation", "Experience" } -- leveling, with a faction watched: reputation ranks first
+function M.StatusBars(first, second)
+	M.statusBars = { first, second }
+	for i, name in ipairs({ "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }) do
+		local holder = _G[name]
+		if holder then
+			local bar = M.statusBars[i]
+			-- The game's own numbers when it has its list (a test may renumber it), else the usual ones.
+			local enum = type(StatusTrackingBarInfo) == "table" and StatusTrackingBarInfo.BarsEnum or BARS
+			holder.shownBarIndex = bar and enum[bar] or enum.None
+			holder.shown = bar ~= nil
+		end
+	end
+end
+
+-- Controller mode (Blizzard_GamepadActionBars): the controller's action bars
+-- show only while a controller is in use.
+M.gamepad = false
+function M.UseGamepad(on)
+	M.gamepad = on and true or false
+	if GamepadMainActionBarFrame then
+		GamepadMainActionBarFrame.shown = M.gamepad
+	end
+end
 
 -- Builds the game's screen (called by the scenarios' Boot, after any M.missing).
 function M.BuildScreen()
@@ -434,6 +464,11 @@ function M.BuildScreen()
 		DamageMeter.ownRectOnly = true
 		M.GameFrame("DamageMeterSessionWindow1", DamageMeter)
 	end
+	if GamepadMainActionBarFrame then
+		M.GameFrame("GamepadMainActionBarFramePageUnit", GamepadMainActionBarFrame)
+	end
+	M.StatusBars(M.statusBars[1], M.statusBars[2])
+	M.UseGamepad(M.gamepad)
 	for _, name in ipairs(M.chatFrames) do
 		M.AddChatWindow(name)
 	end

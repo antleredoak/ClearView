@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: MIT
+#
+# Every push and pull request: the tests, then the game package (the zip players install), tested again unzipped.
+# A push to main whose .toc version has no release yet: a GitHub release "vX.Y.Z" with that zip, its notes taken from
+# CHANGELOG.md. So to release: raise "## Version:" in ClearView.toc, add a "## X.Y.Z (date)" entry to CHANGELOG.md,
+# and push to main.
+name: Build and release
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  test:
+    name: Tests and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          luacheck: "true"
+      - name: Scenarios
+        run: python tests/run.py --addon . --ui "$UI" --globals-out "$RUNNER_TEMP/globals.json"
+      - name: Soak (10,000 random steps, two seeds)
+        run: |
+          python tests/run.py --addon . --ui "$UI" soak --soak 10000 --seed 5
+          python tests/run.py --addon . --ui "$UI" soak --soak 10000 --seed 17
+      - name: Every name checked against the client
+        run: python tests/static.py --addon . --api "$API" --ui "$UI" --dump "$DUMP" --globals "$RUNNER_TEMP/globals.json" --shared MinimapButton.lua
+      - name: luacheck
+        run: luacheck .
+      - name: The icon is drawn the same, byte for byte
+        run: python tests/make_textures.py --check
+      - name: Package
+        id: package
+        run: |
+          echo "version=$(python tools/package.py --version)" >> "$GITHUB_OUTPUT"
+          python tools/package.py --out dist
+      - name: Scenarios on the unzipped package
+        run: |
+          mkdir -p "$RUNNER_TEMP/unzipped"
+          unzip -q dist/*.zip -d "$RUNNER_TEMP/unzipped"
+          python tests/run.py --addon "$RUNNER_TEMP/unzipped/ClearView" --ui "$UI"
+      - name: The release notes exist
+        run: python tools/release_notes.py "${{ steps.package.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/*.zip
+          if-no-files-found: error
+
+  mutations:
+    name: Mutation tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Break one line at a time; the tests must notice every one
+        run: python tests/mutate.py --addon . --ui "$UI"
+
+  release:
+    name: Release
+    needs: [test, mutations]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: version
+        run: echo "version=$(python3 tools/package.py --version)" >> "$GITHUB_OUTPUT"
+      - name: Released already?
+        id: check
+        env:
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TAG is released already: nothing to do. Raise the .toc version to release again."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.check.outputs.exists == 'false'
+        with:
+          name: package
+          path: dist
+      - name: Publish the release
+        if: steps.check.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 tools/release_notes.py "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "dist/ClearView-$VERSION.zip" \
+            --title "ClearView $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --target "$GITHUB_SHA"
