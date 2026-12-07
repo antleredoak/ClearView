@@ -4,7 +4,8 @@
 What goes in: every file of the addon except what .pkgmeta's "ignore" lists and anything whose name starts with a dot
 (.git, .github, .luacheckrc ...). The same files the CurseForge packager would take.
 
-The zip is the same bytes for the same files: entries in name order, one fixed date, the same permissions.
+The zip holds the same entries for the same files: in name order, one fixed date, the same permissions. (The
+compressed bytes may differ between machines with different zlib builds; the files unzipped are the same.)
 
 Usage:  python3 tools/package.py [--addon .] [--out dist]     writes dist/ClearView-1.1.0.zip, prints its path
         python3 tools/package.py --version                     prints the .toc's version and nothing else
