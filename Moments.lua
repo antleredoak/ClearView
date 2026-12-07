@@ -13,6 +13,9 @@
 --               setting); the rest stays hidden
 --   the pointer a captured part shows while the pointer is on it, and
 --               for a moment after it leaves ("Hides after", 2 s by default)
+--   key presses a captured bar shows when a key bound to it is pressed (with a
+--               controller: only the group of buttons in use), and for a
+--               moment after ("Hides after", 3 s by default)
 --
 -- Combat is kept in Core (ns.InCombat); whether it shows the parts is a setting.
 
@@ -280,9 +283,10 @@ end
 
 local pointer = {} -- [part key] = { over = true } or { leftAt = GetTime() when the pointer left }
 
--- Whether the pointer holds a part up now: "over" while it is on the part (with
--- "Show on mouse-over" ticked), or "after" and the seconds left once it has
--- left; nil otherwise. focus: what has the mouse (Elements.MouseFocus).
+-- Whether the pointer holds a unit up now (a part, or one of the controller's
+-- groups): "over" while it is on it (with "Show on mouse-over" ticked), or
+-- "after" and the seconds left once it has left; nil otherwise. focus: what
+-- has the mouse (Elements.MouseFocus).
 function Moments.PointerHold(element, now, focus)
 	local s = ns.settings
 	local key = element.key
@@ -317,15 +321,254 @@ end
 function Moments.HoverInfo(now)
 	now = now or GetTime()
 	local parts = {}
-	for _, element in ipairs(ns.Elements.List()) do
-		local rec = pointer[element.key]
+	for _, unit in ipairs(ns.Elements.Units()) do
+		local rec = pointer[unit.key]
 		if rec and rec.over then
-			parts[#parts + 1] = element.label .. " (under it)"
+			parts[#parts + 1] = unit.label .. " (under it)"
 		elseif rec and rec.leftAt then
-			parts[#parts + 1] = string.format("%s (left %.1f s ago)", element.label, now - rec.leftAt)
+			parts[#parts + 1] = string.format("%s (left %.1f s ago)", unit.label, now - rec.leftAt)
 		end
 	end
 	return #parts > 0 and table.concat(parts, ", ") or "on no captured part"
+end
+
+-- ---------------------------------------------------------------------------
+-- Key presses
+-- ---------------------------------------------------------------------------
+-- A key bound to a button of a captured bar shows that bar, and it hides again
+-- "Hides after" seconds after the last press. The game runs one of its own
+-- functions for each such key (its key bindings call them); each is hooked
+-- (hooksecurefunc: the game's function runs first, unchanged, and the press
+-- itself is never touched), and says which bar was used:
+--
+--   ActionButtonDown        Action Bar 1's keys: the button the game uses for
+--                           that slot (on a vehicle's bar: not a part, nothing)
+--   MultiActionButtonDown   Bars 2 to 8: the bar, by its name
+--   PetActionButtonDown     the pet bar; Select: the stance bar
+--   PressActionButton       a controller's face and d-pad buttons: the bar the
+--                           game pressed, the one its triggers chose (not the
+--                           top bar's face buttons: Interact, Inspect, Back, Jump)
+--   the triggers            a controller's triggers and shoulder buttons, held
+--
+-- With a controller only that bar's group shows (Elements: the controller's
+-- groups): the right trigger's group while you hold the right trigger, and so
+-- on; a group used ends the others' time (holding both triggers shows the
+-- bottom group alone, though one trigger went down first). While a trigger or
+-- shoulder button is held, the group of the bar the game has chosen stays
+-- (asked of the game at every look, so a missed release cannot keep it up),
+-- and it hides "Hides after" seconds after you let go.
+-- Presses count while hiding is on or a test runs, for captured parts only.
+
+local pressed = {} -- [unit key] = GetTime() of the last press (or of the last look a trigger held it)
+local held = {} -- [unit key] = true while a trigger holds it up (as of the last look)
+local hooked = {} -- [hook's place in KEY_HOOKS] = true once hooked (or found not hookable)
+local hooks = 0 -- how many are in place
+
+-- The bar the controller's buttons press now (the game chooses it by the triggers held).
+local function ActiveBar()
+	local root = _G.GamepadMainActionBarFrame
+	local unit = type(root) == "table" and rawget(root, "PageUnit") or nil
+	if type(unit) ~= "table" then
+		return root
+	end
+	local bar = ns.Call(unit.GetActiveBar, unit)
+	if type(bar) == "table" then
+		return bar
+	end
+	return nil
+end
+
+local function Active()
+	return ns.settings.enabled or Moments.TestLeft() ~= nil
+end
+
+-- Notes a press on a unit. Of a part made of pieces (the controller's groups)
+-- only the last one pressed shows: the others' time ends.
+local function Note(unit, now)
+	local part = unit.part
+	if part then
+		for _, piece in ipairs(part.pieces) do
+			if piece ~= unit then
+				pressed[piece.key], held[piece.key] = nil, nil
+			end
+		end
+	end
+	pressed[unit.key] = now
+end
+
+-- A key used a bar of the game, or a button on it.
+local function Press(frame)
+	if not ns.settings.keys or not Active() then
+		return
+	end
+	local unit = ns.Elements.UnitOf(frame)
+	if unit and ns.db.captured[ns.Elements.PartOf(unit).key] then
+		Note(unit, GetTime())
+		Poke()
+	end
+end
+Moments.Press = Press
+
+local function Down(down)
+	if down then
+		return ActiveBar()
+	end
+	return nil
+end
+
+-- With no trigger held, the top bar's face buttons are the game's own Interact,
+-- Inspect, Back and Jump (MainActionBarFrame.lua, SetupNonbindableActions), not
+-- actions on a bar: pressing them shows nothing.
+local function GameOwnButton(bar, index)
+	local root = _G.GamepadMainActionBarFrame
+	local unit = type(root) == "table" and rawget(root, "PageUnit") or nil
+	local bars = type(unit) == "table" and rawget(unit, "actionBars") or nil
+	local top = type(bars) == "table" and rawget(bars, "topBar") or nil
+	if type(top) ~= "table" or bar ~= top then
+		return false
+	end
+	local button = ns.Call(top.GetActionButtonByIndex, top, index)
+	local right = rawget(top, "Right")
+	return type(button) == "table" and type(right) == "table" and ns.Call(button.GetParent, button) == right
+end
+
+-- owner: the game's table holding the function (nil: a global function); press:
+-- what was used, from the function's own arguments (nil: nothing to show).
+local KEY_HOOKS = {
+	{ name = "ActionButtonDown", press = function(id)
+		-- (nil while the game's vehicle bar has the keys and no button for this one)
+		if type(GetActionButtonForID) == "function" then
+			return ns.Call(GetActionButtonForID, id)
+		end
+		return _G.MainActionBar
+	end },
+	{ name = "MultiActionButtonDown", press = function(barName)
+		local name = ns.Text(barName)
+		return name and _G[name] or nil
+	end },
+	{ owner = "PetActionBar", name = "PetActionButtonDown", press = function(self)
+		return self
+	end },
+	{ owner = "StanceBar", name = "Select", press = function(self)
+		return self
+	end },
+	{ owner = "GamepadMainActionBarFrame", name = "PressActionButton", press = function(_, index, _, down)
+		local bar = Down(down)
+		if bar and GameOwnButton(bar, index) then
+			return nil
+		end
+		return bar
+	end },
+	{ owner = "GamepadMode", name = "OnCrossBarModifierChanged", press = function(_, down)
+		return Down(down)
+	end },
+	{ owner = "GamepadMode", name = "OnLeftTargetModifierChanged", press = Down },
+	{ owner = "GamepadMode", name = "OnRightTargetModifierChanged", press = Down },
+}
+
+local function Pressed(spec, ...)
+	local frame = spec.press(...)
+	if frame then
+		Press(frame)
+	end
+end
+
+-- Hooks each of the game's functions a key press runs, once it has them (the
+-- controller's come with its own addon). Called at start and with every rescan.
+function Moments.WatchKeys()
+	for i, spec in ipairs(KEY_HOOKS) do
+		local owner = spec.owner and _G[spec.owner]
+		local holder = _G
+		if spec.owner then
+			holder = owner
+		end
+		if not hooked[i] and type(holder) == "table" and type(holder[spec.name]) == "function" then
+			hooked[i] = true
+			local function OnPress(...)
+				local fine, err = pcall(Pressed, spec, ...)
+				if not fine then
+					ns.ReportOnce("keys", err)
+				end
+			end
+			local ok, err
+			if spec.owner then
+				ok, err = pcall(hooksecurefunc, owner, spec.name, OnPress)
+			else
+				ok, err = pcall(hooksecurefunc, spec.name, OnPress)
+			end
+			if ok then
+				hooks = hooks + 1
+			else
+				ns.ReportOnce("keys", err)
+			end
+		end
+	end
+end
+
+-- At every look: whether a controller's trigger or shoulder button is held,
+-- and which group it holds up (the group of the bar the game has chosen).
+function Moments.ReadTriggers(now)
+	held = {}
+	if not ns.settings.keys then
+		return
+	end
+	local root = _G.GamepadMainActionBarFrame
+	local mode = _G.GamepadMode
+	if type(root) ~= "table" or type(mode) ~= "table" or ns.Known(ns.Call(root.IsVisible, root)) ~= true then
+		return
+	end
+	if ns.Known(ns.Call(mode.IsLeftModifierDown)) or ns.Known(ns.Call(mode.IsRightModifierDown))
+		or ns.Known(ns.Call(mode.IsTargetingModifierDown)) then
+		local unit = ns.Elements.UnitOf(ActiveBar())
+		if unit and ns.db.captured[ns.Elements.PartOf(unit).key] then
+			Note(unit, now)
+			held[unit.key] = true
+		end
+	end
+end
+
+-- Whether a key holds a unit up now: "held" while a trigger holds it, or
+-- "after" and the seconds left after the last press; nil otherwise.
+function Moments.KeyHold(unit, now)
+	local s = ns.settings
+	if not s.keys then
+		return nil
+	end
+	if held[unit.key] then
+		return "held"
+	end
+	local at = pressed[unit.key]
+	if at then
+		local left = at + s.keyStay - now
+		if left > 0 then
+			return "after", left
+		end
+	end
+	return nil
+end
+
+-- Forgets the presses on one unit (let go), or on all (hiding off).
+function Moments.ForgetKeys(key)
+	if key then
+		pressed[key], held[key] = nil, nil
+	else
+		pressed, held = {}, {}
+	end
+end
+
+-- For /cv debug: the units pressed in the last seconds or held, and how many
+-- of the game's functions are hooked of how many.
+function Moments.KeyInfo(now)
+	now = now or GetTime()
+	local parts = {}
+	for _, unit in ipairs(ns.Elements.Units()) do
+		if held[unit.key] then
+			parts[#parts + 1] = unit.label .. " (held)"
+		elseif pressed[unit.key] and now - pressed[unit.key] < 30 then
+			parts[#parts + 1] = string.format("%s (%.1f s ago)", unit.label, now - pressed[unit.key])
+		end
+	end
+	return #parts > 0 and table.concat(parts, ", ") or "none lately", hooks, #KEY_HOOKS
 end
 
 -- ---------------------------------------------------------------------------
@@ -333,6 +576,7 @@ end
 -- ---------------------------------------------------------------------------
 
 function Moments.Init()
+	Moments.WatchKeys()
 	local manager = EditModeManagerFrame
 	if type(manager) == "table" and type(manager.IsEditModeActive) == "function" then
 		editMode = ns.Known(ns.Call(manager.IsEditModeActive, manager)) == true

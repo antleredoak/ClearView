@@ -16,7 +16,13 @@ Not listed, as equivalent in the stand-in:
   - the Moments.WatchChat in Fader.Wake (every change that captures the chat
     also runs it through the 2-second rescan and the game's chat-window events, within
     the time a test waits); the focus-gained callback's typedAt (the next look notes the
-    typing anyway, and typing shows the chat whatever typedAt says).
+    typing anyway, and typing shows the chat whatever typedAt says);
+  - the hooks on the controller's triggers and shoulder buttons (GamepadMode's
+    OnCrossBarModifierChanged and the targeting ones): they only make a held trigger
+    show at once; the next look finds it held anyway (a tenth of a second later);
+  - the memo of the controller's groups within one look (it saves calls, not
+    results), and Down's "down" for the controller's buttons (the stand-in's
+    button goes down and up in the same instant, so the press counts either way).
 """
 import argparse, concurrent.futures, os, pathlib, shutil, subprocess, sys, tempfile
 
@@ -84,7 +90,7 @@ M = [
     ("Fader.lua", "\tif not s.enabled and not testLeft then", "\tif not s.enabled then"),
     ("Fader.lua", "\t\ttarget = 1\n\t\twhy = \"Edit Mode", "\t\ttarget = 0\n\t\twhy = \"Edit Mode"),
     ("Fader.lua", "\t\t\tif s.combat and ns.InCombat() then", "\t\t\tif ns.InCombat() then"),
-    ("Fader.lua", "\t\tif ns.db.captured[element.key] then\n\t\t\tany = true", "\t\tif true then\n\t\t\tany = true"),
+    ("Fader.lua", "\t\tif ns.db.captured[ns.Elements.PartOf(unit).key] then\n\t\t\tany = true", "\t\tif true then\n\t\t\tany = true"),
     ("Fader.lua", "local FADE_OUT = 0.5", "local FADE_OUT = 0.05"),
     ("Fader.lua", "local FADE_IN = 0.15", "local FADE_IN = 1"),
     ("Fader.lua", "\t\t\t\tnow = 1 -- the game showed it fully until now", "\t\t\t\tnow = target"),
@@ -184,7 +190,7 @@ M = [
     ("Fader.lua", "\t\t\tif hold == \"typing\" then\n\t\t\t\tchat = TYPING\n\t\t\tend\n\t\telse", "\t\t\tif false then\n\t\t\t\tchat = TYPING\n\t\t\tend\n\t\telse"),
     ("Fader.lua", "\t\t\telseif hold then\n\t\t\t\tchat = string.format", "\t\t\telseif false then\n\t\t\t\tchat = string.format"),
     ("Fader.lua", "\tsinceLook = LOOK_EVERY\n", "\n"),
-    ("Fader.lua", "\t\t\tns.Safe(\"chat\", ns.Moments.WatchChat)\n\t\t\tmoving = true", "\t\t\tmoving = true"),
+    ("Fader.lua", "\t\t\tns.Safe(\"chat\", ns.Moments.WatchChat)\n\t\t\tns.Safe(\"keys\", ns.Moments.WatchKeys)\n\t\t\tmoving = true", "\t\t\tns.Safe(\"keys\", ns.Moments.WatchKeys)\n\t\t\tmoving = true"),
     # Options: the chat settings
     ("Options.lua", "\t\t\t\t\tns.Safe(\"options\", ns.SetChoice, key, value)", "\t\t\t\t\tns.Safe(\"options\", ns.SetChoice, key, 10)"),
     ("Options.lua", "\t\t\tif not (type(self.IsMenuOpen) == \"function\" and self:IsMenuOpen()) then", "\t\t\tif true then"),
@@ -196,7 +202,7 @@ M = [
     ("Options.lua", "\t\tif not row.keepColor then\n\t\t\tColor(row.text", "\t\tif true then\n\t\t\tColor(row.text"),
     ("Options.lua", "\t\t\treturn not ns.settings.combat\n\t\tend, \"Show in combat is off", "\t\t\treturn false\n\t\tend, \"Show in combat is off"),
     ("Options.lua", "local function ChatNotCaptured()\n\treturn not ns.Moments.ChatCaptured()", "local function ChatNotCaptured()\n\treturn false"),
-    ("Fader.lua", "\t\t\tlocal isChat = chat ~= nil and element.category.key == \"chat\"", "\t\t\tlocal isChat = chat ~= nil"),
+    ("Fader.lua", "\t\t\tlocal isChat = chat ~= nil and unit.category.key == \"chat\"", "\t\t\tlocal isChat = chat ~= nil"),
     ("Fader.lua", "\t\tif anyChat then\n\t\t\twhy = why .. \"; \" .. chat", "\t\tif false then\n\t\t\twhy = why .. \"; \" .. chat"),
     ("Core.lua", "\thover = true, -- a captured part", "\thover = false, -- a captured part"),
     ("Core.lua", "\thoverStay = 2, -- ...", "\thoverStay = 3, -- ..."),
@@ -206,7 +212,7 @@ M = [
     ("Core.lua", "\t\tif not ns.SetHoverStay(seconds) then", "\t\tif not ns.SetCombatStay(seconds) then"),
     ("Core.lua", "\tns.SetFlag(\"hover\", onoff)\n", "\n"),
     ("Core.lua", "(s.hoverStay > 0 and (ns.StayLabel(s.hoverStay) .. \" after it leaves.\") or \"as soon as it leaves.\")", "(ns.StayLabel(s.hoverStay) .. \" after it leaves.\")"),
-    ("Core.lua", "\tprint(\"  \" .. HoverLine())\n\tprint(\"  \" .. ChatLine())", "\tprint(\"  \" .. ChatLine())"),
+    ("Core.lua", "\tprint(\"  \" .. HoverLine())\n\tprint(\"  \" .. KeyLine())", "\tprint(\"  \" .. KeyLine())"),
     ("Core.lua", "\tprint(\"  Pointer: \" .. Echo(ns.Moments.HoverInfo()) .. \". \" .. HoverLine())\n", "\n"),
     ("Elements.lua", "\tif type(focus) ~= \"table\" or focus == WorldFrame then", "\tif type(focus) ~= \"table\" then"),
     ("Elements.lua", "\tlocal focus = type(foci) == \"table\" and foci[1] or nil", "\tlocal focus = nil"),
@@ -219,12 +225,12 @@ M = [
     ("Moments.lua", "\t\trec.over = nil\n\t\trec.leftAt = now", "\t\trec.over = nil"),
     ("Moments.lua", "\tif s.hover and rec and rec.leftAt then", "\tif rec and rec.leftAt then"),
     ("Moments.lua", "local left = rec.leftAt + s.hoverStay - now", "local left = rec.leftAt + 2 - now"),
-    ("Moments.lua", "\t\tif left > 0 then\n\t\t\treturn \"after\", left", "\t\tif left > -1 then\n\t\t\treturn \"after\", left"),
+    ("Moments.lua", "\t\tlocal left = rec.leftAt + s.hoverStay - now\n\t\tif left > 0 then", "\t\tlocal left = rec.leftAt + s.hoverStay - now\n\t\tif left > -1 then"),
     ("Moments.lua", "\tif key then\n\t\tpointer[key] = nil\n\telse\n\t\tpointer = {}", "\tif key then\n\t\tpointer[key] = nil\n\telse\n\t\t-- (kept)"),
     ("Moments.lua", "\tif key then\n\t\tpointer[key] = nil\n\telse", "\tif key then\n\t\t-- (kept)\n\telse"),
     ("Fader.lua", "\t\tns.Moments.ForgetPointer()\n", "\n"),
-    ("Fader.lua", "\t\t\tns.Moments.ForgetPointer(element.key)\n", "\n"),
-    ("Fader.lua", "\t\t\tif hold then\n\t\t\t\twanted[element.key] = 1", "\t\t\tif false then\n\t\t\t\twanted[element.key] = 1"),
+    ("Fader.lua", "\t\t\tns.Moments.ForgetPointer(key)\n\t\t\tns.Moments.ForgetKeys(key)", "\t\t\tns.Moments.ForgetKeys(key)"),
+    ("Fader.lua", "\t\t\t\thold, left = ns.Moments.PointerHold(unit, now, focus)", "\t\t\t\thold, left = nil, nil"),
     ("Fader.lua", "\t\tif pointed then\n\t\t\twhy = why .. \"; \" .. pointed", "\t\tif false then\n\t\t\twhy = why .. \"; \" .. pointed"),
     ("Fader.lua", "\tlocal focus = target ~= nil and ns.Elements.MouseFocus() or nil", "\tlocal focus = nil"),
     ("Options.lua", "\t\t\tns.SetFlag(\"hover\", value)", "\t\t\tns.SetFlag(\"hover\", true)"),
@@ -238,10 +244,9 @@ M = [
     # Saved data: only what this version knows
     ("Core.lua", "\t\tif not KNOWN[key] then\n\t\t\tdb[key] = nil", "\t\tif false then\n\t\t\tdb[key] = nil"),
     ("Core.lua", "local SCHEMA = 1", "local SCHEMA = 2"),
-    ("Core.lua", "\t\tif not ns.Elements.Get(key) then\n\t\t\tcaptured[key] = nil", "\t\tif false then\n\t\t\tcaptured[key] = nil"),
     # The settings window: bigger, resizable, its size kept
     ("Core.lua", "ns.WINDOW = { width = 780, height = 600,", "ns.WINDOW = { width = 640, height = 540,"),
-    ("Core.lua", "minWidth = 710, minHeight = 540,", "minWidth = 600, minHeight = 540,"),
+    ("Core.lua", "minWidth = 710, minHeight = 580,", "minWidth = 600, minHeight = 580,"),
     ("Core.lua", "maxWidth = 1600, maxHeight = 1100 }", "maxWidth = 1600, maxHeight = 2000 }"),
     ("Core.lua", "\"settings\", \"captured\", \"minimap\", \"window\", \"errors\"", "\"settings\", \"captured\", \"minimap\", \"errors\""),
     ("Core.lua", "\t\tdb.window[dim[1]] = Finite(value) and", "\t\tdb.window[dim[1]] = type(value) == \"number\" and"),
@@ -285,10 +290,61 @@ M = [
     ("Core.lua", "\tns.Safe(\"minimap button\", FitIcon, ns.button)\n", "\n"),
     ("Options.lua", "\t\t\t\tpcall(frame.SetPortraitTexCoord, frame, PORTRAIT_COORDS[1], PORTRAIT_COORDS[2], PORTRAIT_COORDS[3], PORTRAIT_COORDS[4])", "\t\t\t\t-- left as it is"),
     ("Options.lua", "local PORTRAIT_COORDS = { 0.03 - 2 * 0.94 / 58, 0.03 + 60 * 0.94 / 58, 0.03, 0.03 + 62 * 0.94 / 58 }", "local PORTRAIT_COORDS = { 0.03 - 2 * 0.94 / 58, 0.03 + 60 * 0.94 / 58, 0, 62 * 0.94 / 58 }"),
-    # The controller's action bars
-    ("Elements.lua", "frames = { \"GamepadMainActionBarFrame\" }, captured = true", "frames = { \"GamepadActionBarEditFrame\" }, captured = true"),
-    ("Elements.lua", "frames = { \"GamepadMainActionBarFrame\" }, captured = true", "frames = { \"GamepadMainActionBarFrame\" }, captured = false"),
+    # The controller's action bars, group by group
+    ("Elements.lua", "local root = _G.GamepadMainActionBarFrame", "local root = _G.GamepadActionBarEditFrame"),
+    ("Elements.lua", "{ key = \"gamepad\", label = \"Controller Bars\", captured = true", "{ key = \"gamepad\", label = \"Controller Bars\", captured = false"),
     ("Elements.lua", "{ key = \"gamepad\", label = \"Controller Bars\"", "{ key = \"gamepad\", label = \"Controller bars\""),
+    ("Elements.lua", "left = { parentKeys = { \"LeftCenteredAnchor\", \"LeftClassAction\", \"LeftInputPrompt\" } },", "left = { parentKeys = { \"LeftCenteredAnchor\", \"LeftInputPrompt\" } },"),
+    ("Elements.lua", "right = { parentKeys = { \"RightCenteredAnchor\",", "right = { parentKeys = { \"LeftCenteredAnchor\","),
+    ("Elements.lua", "both = { parentKeys = { \"BottomCenteredAnchor\" } },", "both = { parentKeys = { \"TopCenteredAnchor\" } },"),
+    ("Elements.lua", "local group = groups[sideOf[frame] or \"top\"]", "local group = groups.top"),
+    ("Elements.lua", "if type(frame) == \"table\" and frame ~= unit then", "if type(frame) == \"table\" then"),
+    ("Elements.lua", "for _, holder in ipairs({ unit, root }) do", "for _, holder in ipairs({ unit }) do"),
+    ("Elements.lua", "\t\tAdd(ns.Call(holder.GetRegions, holder))\n", "\n"),
+    ("Elements.lua", "\t\tgroups.top[1] = root\n", "\n"),
+    ("Elements.lua", "function Elements.Follow()\n\tgamepadGroups = nil", "function Elements.Follow()\n\tlocal _ = gamepadGroups"),
+    ("Elements.lua", "piece.part, piece.category, piece.found, piece.follow = element, category, {}, true", "piece.part, piece.category, piece.found, piece.follow = element, category, {}, false"),
+    ("Elements.lua", "\t\t\telement.found = found\n", "\n"),
+    ("Elements.lua", "\t\t\tif Inside(frame, own) then\n\t\t\t\treturn unit", "\t\t\tif frame == own then\n\t\t\t\treturn unit"),
+    ("Elements.lua", "label = \"Controller Bars, right trigger\"", "label = \"Controller Bars, right\""),
+    # Key presses
+    ("Moments.lua", "\t\tif bar and GameOwnButton(bar, index) then\n\t\t\treturn nil", "\t\tif false then\n\t\t\treturn nil"),
+    ("Moments.lua", "ns.Call(button.GetParent, button) == right", "true"),
+    ("Moments.lua", "\tif type(top) ~= \"table\" or bar ~= top then", "\tif type(top) ~= \"table\" then"),
+    ("Moments.lua", "\tif not ns.settings.keys or not Active() then\n\t\treturn\n\tend\n\tlocal unit = ns.Elements.UnitOf(frame)", "\tif not ns.settings.keys then\n\t\treturn\n\tend\n\tlocal unit = ns.Elements.UnitOf(frame)"),
+    ("Moments.lua", "\tlocal unit = ns.Elements.UnitOf(frame)\n\tif unit and ns.db.captured[ns.Elements.PartOf(unit).key] then", "\tlocal unit = ns.Elements.UnitOf(frame)\n\tif unit then"),
+    ("Moments.lua", "\t\t\t\tpressed[piece.key], held[piece.key] = nil, nil\n", "\n"),
+    ("Moments.lua", "\t\t\treturn ns.Call(GetActionButtonForID, id)", "\t\t\treturn _G.MainActionBar"),
+    ("Moments.lua", "\t\treturn name and _G[name] or nil", "\t\treturn _G.MultiBarBottomLeft"),
+    ("Moments.lua", "name = \"PressActionButton\"", "name = \"PressActionButtons\""),
+    ("Moments.lua", "{ owner = \"StanceBar\", name = \"Select\"", "{ owner = \"StanceBar\", name = \"SetSelected\""),
+    ("Moments.lua", "{ owner = \"PetActionBar\", name = \"PetActionButtonDown\"", "{ owner = \"PetActionBar\", name = \"PetActionButtonUp\""),
+    ("Moments.lua", "\tif type(unit) ~= \"table\" then\n\t\treturn root\n\tend\n\tlocal bar", "\tif type(unit) ~= \"table\" then\n\t\treturn nil\n\tend\n\tlocal bar"),
+    ("Moments.lua", "\tif ns.Known(ns.Call(mode.IsLeftModifierDown)) or ns.Known(ns.Call(mode.IsRightModifierDown))", "\tif ns.Known(ns.Call(mode.IsLeftModifierDown))"),
+    ("Moments.lua", "\t\tor ns.Known(ns.Call(mode.IsTargetingModifierDown)) then", "\t\tor false then"),
+    ("Moments.lua", "or ns.Known(ns.Call(root.IsVisible, root)) ~= true then", "then"),
+    ("Moments.lua", "\t\tlocal left = at + s.keyStay - now", "\t\tlocal left = at + 3 - now"),
+    ("Moments.lua", "\tif held[unit.key] then\n\t\treturn \"held\"", "\tif false then\n\t\treturn \"held\""),
+    ("Moments.lua", "\t\tNote(unit, GetTime())\n\t\tPoke()", "\t\tNote(unit, GetTime())"),
+    ("Fader.lua", "\t\t\t\tpressedHold, pressedLeft = ns.Moments.KeyHold(unit, now)", "\t\t\t\tpressedHold, pressedLeft = nil, nil"),
+    ("Fader.lua", "\t\tns.Moments.ForgetKeys() -- (presses from before it was turned on do not count)", "\t\tlocal _ = 0"),
+    ("Fader.lua", "\t\tns.Moments.ForgetPointer()\n\t\tns.Moments.ForgetKeys()", "\t\tns.Moments.ForgetPointer()"),
+    ("Fader.lua", "\t\t\tns.Moments.ForgetPointer(key)\n\t\t\tns.Moments.ForgetKeys(key)", "\t\t\tns.Moments.ForgetPointer(key)"),
+    ("Fader.lua", "\telseif target ~= nil then\n\t\tns.Moments.ReadTriggers(now)", "\telseif false then\n\t\tns.Moments.ReadTriggers(now)"),
+    ("Fader.lua", "pointed = string.format(\"shown after a key press: %s, %d s more\"", "pointed = string.format(\"shown after a press: %s, %d s more\""),
+    ("Fader.lua", "pointed = \"shown while a trigger is held: \" .. unit.label", "pointed = \"shown after a key press: \" .. unit.label"),
+    ("Fader.lua", "\t\t\tns.Safe(\"chat\", ns.Moments.WatchChat)\n\t\t\tns.Safe(\"keys\", ns.Moments.WatchKeys)", "\t\t\tns.Safe(\"chat\", ns.Moments.WatchChat)"),
+    ("Core.lua", "\tkeys = true, -- a captured bar shows", "\tkeys = false, -- a captured bar shows"),
+    ("Core.lua", "\tkeyStay = 3, -- ...", "\tkeyStay = 5, -- ..."),
+    ("Core.lua", "ns.KEY_STAY_CHOICES = { 1, 2, 3, 5, 10 }", "ns.KEY_STAY_CHOICES = { 0, 1, 2, 3, 5, 10 }"),
+    ("Core.lua", "hoverStay = ns.HOVER_STAY_CHOICES,\n\tkeyStay = ns.KEY_STAY_CHOICES }", "hoverStay = ns.HOVER_STAY_CHOICES }"),
+    ("Core.lua", "elseif command == \"keys\" or command == \"key\" or command == \"press\" then", "elseif command == \"keys\" or command == \"press\" then"),
+    ("Core.lua", "minHeight = 580,", "minHeight = 540,"),
+    ("Core.lua", "\tprint(string.format(\"  Keys: %s; %d of %d of the game's key functions watched. %s\", Echo(pressedLately), hooks, hookable, KeyLine()))\n", "\n"),
+    ("Core.lua", "if unit.key == \"main\" or (controller and part.key == \"gamepad\") or (other and others < 5) then", "if unit.key == \"main\" or (other and others < 5) then"),
+    ("Core.lua", "\tprint(\"  \" .. KeyLine())\n", "\n"),
+    ("Options.lua", "\tSettingRow(column, y, \"keys\", \"Show on key press\",", "\tSettingRow(column, y, \"keysOn\", \"Show on key press\","),
+    ("Options.lua", "\t\t\treturn not ns.settings.keys\n\t\tend, \"Show on key press is off", "\t\t\treturn not ns.settings.hover\n\t\tend, \"Show on key press is off"),
     # The status bars follow their bars between the holders
     ("Elements.lua", "ns.Plain(rawget(holder, \"shownBarIndex\")) == wanted", "ns.Plain(rawget(holder, \"shownBarIndex\")) ~= wanted"),
     ("Elements.lua", "ns.Plain(rawget(holder, \"shownBarIndex\")) == wanted", "ns.Plain(rawget(holder, \"pendingBarToShowIndex\")) == wanted"),
@@ -296,7 +352,7 @@ M = [
     ("Elements.lua", "frames = StatusBar(\"Reputation\", 1)", "frames = StatusBar(\"Experience\", 4)"),
     ("Elements.lua", "local wanted = (type(bars) == \"table\" and ns.Plain(rawget(bars, which))) or fallback", "local wanted = fallback + 0 * #which"),
     ("Elements.lua", "StatusBar(\"Experience\", 4), follow = true,", "StatusBar(\"Experience\", 4),"),
-    ("Elements.lua", "\t\tif element.follow then\n\t\t\tRescan(element)", "\t\tif false then\n\t\t\tRescan(element)"),
+    ("Elements.lua", "\t\tif unit.follow then\n\t\t\tRescan(unit)", "\t\tif false then\n\t\t\tRescan(unit)"),
     ("Fader.lua", "\t\tns.Safe(\"follow\", ns.Elements.Follow)\n", "\n"),
     ("Elements.lua", "\t\tif not keep[frame] then\n\t\t\tRelease(frame)", "\t\tif false then\n\t\t\tRelease(frame)"),
     ("Core.lua", "\t\tif captured[new] == nil then\n\t\t\tcaptured[new] = captured[old]", "\t\tif true then\n\t\t\tcaptured[new] = captured[old]"),

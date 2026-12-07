@@ -2,7 +2,7 @@
 
 # ClearView
 
-Hides your action bars, and any other part of the screen you pick, until you need them: in combat, under the pointer, or when you type or get a message.
+Hides your action bars, and any other part of the screen you pick, until you need them: in combat, under the pointer, when you press a key, or when you type or get a message.
 
 Made for **World of Warcraft: Forever** (interface 16001).
 
@@ -27,6 +27,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
   - **in combat** (on by default), and for a few seconds **after a fight** if you like;
   - while the game's **Edit Mode** is open;
   - **under the pointer**: a hidden part shows while you point at it, then hides again 2 seconds after the pointer leaves (you can change the delay);
+  - **on a key press**: a hidden bar shows when you press a key bound to one of its buttons, then hides again 3 seconds after your last press (you can change the delay). With a **controller**, only the group of buttons you are using shows: the right trigger's group while you hold the right trigger, the left trigger's with the left, the bottom group with both, the top group with neither (its Interact, Inspect, Back and Jump buttons do not count);
   - a hidden **chat** shows **while you type** and for 10 seconds **after a new message**. You choose whether player messages, the game's messages (and other addons') or your typing count, and how long it stays.
 - **Test (5 s)** hides the captured parts for five seconds, so you can see what it looks like.
 - The settings window is in the game's own style. **Drag its bottom right corner** to make it bigger or smaller; it remembers its size.
@@ -57,6 +58,8 @@ Made for **World of Warcraft: Forever** (interface 16001).
 | `/cv combat stay <seconds>` | How long they stay after a fight: 0, 2, 5, 10, 20 or 30 |
 | `/cv hover on`, `off` | A captured part shows under the pointer, or not |
 | `/cv hover stay <seconds>` | How long it stays after the pointer leaves: 0, 1, 2, 3, 5 or 10 |
+| `/cv keys on`, `off` | A captured bar shows when you press a key bound to it, or not |
+| `/cv keys stay <seconds>` | How long it stays after the last press: 1, 2, 3, 5 or 10 |
 | `/cv chat` | What brings a captured chat back: `typing`, `players`, `game` with `on` or `off`, and `stay <5, 10, 20, 30 or 60>` |
 | `/cv minimap on`, `off` | Shows or hides the minimap button |
 | `/cv status` | What is hiding now, and why |
@@ -68,6 +71,8 @@ Made for **World of Warcraft: Forever** (interface 16001).
 
 - In combat, addons may not show, hide, move or change the mouse handling of the game's action bars and unit frames. They may change how see-through they are. So ClearView hides by **opacity only**: a hidden part is still there. Its **key bindings work**, and its **buttons still take clicks** where they are.
 - A frame the game marks as forbidden is never touched.
+- Key presses are seen through the game's own functions for its action bar keys (`ActionButtonDown`, `MultiActionButtonDown`, the pet and stance bars', and the controller's), watched after they have run: ClearView never changes or blocks a key press. A key that does not go through the game's action bar keys (a `/click` macro, another addon's key bindings) is not seen.
+- The controller's class action button is left as the game has it while its flyout is open.
 - Another window lying on top of a hidden part stops the pointer from bringing it back.
 - The combat log window's lines do not bring the chat back. ClearView never reads what a message says, only whose it is.
 - A part another addon has moved somewhere else, or replaced, may not be found. `/cv list` marks parts that are not on screen.

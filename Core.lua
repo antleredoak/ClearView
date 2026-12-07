@@ -6,15 +6,16 @@
 -- on or off: on, the captured parts are hidden, and come back only in combat (a
 -- setting, and for a while after if you like) and while the game's Edit Mode is
 -- open. A part you point at shows, and hides again a moment after the pointer
--- leaves it; a captured chat comes back while you type and for a while after a
--- new message (settings). "Test (5 s)" hides them for five seconds to see what
--- it looks like.
+-- leaves it; a bar shows when you press a key bound to it (with a controller,
+-- only the group of buttons in use), and hides again a moment after; a captured
+-- chat comes back while you type and for a while after a new message
+-- (settings). "Test (5 s)" hides them for five seconds to see what it looks like.
 --
 -- Core: namespace, saved settings, combat state, events, the minimap button, the slash command.
 --   Elements.lua  the parts of the game's screen that can be hidden, in groups;
 --                 hiding one keeps the game's own changes to it
---   Moments.lua   Edit Mode, the test, typing and new messages in chat, and
---                 the pointer
+--   Moments.lua   Edit Mode, the test, typing and new messages in chat, the
+--                 pointer, and key presses
 --   Fader.lua     whether the captured parts show now, and the fading
 --   Options.lua   the settings window
 --
@@ -238,6 +239,8 @@ end)
 --              combatStay (seconds they stay after a fight; COMBAT_STAY_CHOICES),
 --              hover (a part shows under the pointer), hoverStay (seconds it
 --              stays after the pointer leaves; HOVER_STAY_CHOICES),
+--              keys (a bar shows when a key bound to it is pressed), keyStay
+--              (seconds it stays after; KEY_STAY_CHOICES),
 --              chatTyping, chatPlayers, chatGame (a captured chat comes back
 --              while you type, for players' messages, for the game's own),
 --              chatStay (seconds it stays after; STAY_CHOICES)
@@ -254,6 +257,8 @@ ns.DEFAULTS = {
 	combatStay = 0, -- ... and this many seconds after the fight ends (0: they hide at once)
 	hover = true, -- a captured part shows while the pointer is on it
 	hoverStay = 2, -- ... and this many seconds after the pointer leaves it
+	keys = true, -- a captured bar shows when you press a key bound to it (a controller: the group in use)
+	keyStay = 3, -- ... and this many seconds after the last press (or after you let go of a trigger)
 	chatTyping = true, -- a captured chat shows while you type
 	chatPlayers = true, -- ... and for a while after a player's message
 	chatGame = true, -- ... and after the game's own (system, loot, other addons)
@@ -264,7 +269,11 @@ ns.DEFAULTS = {
 ns.STAY_CHOICES = { 5, 10, 20, 30, 60 } -- the chat, after a message or your typing
 ns.COMBAT_STAY_CHOICES = { 0, 2, 5, 10, 20, 30 } -- the captured parts, after a fight
 ns.HOVER_STAY_CHOICES = { 0, 1, 2, 3, 5, 10 } -- a part, after the pointer leaves it
-ns.CHOICES = { chatStay = ns.STAY_CHOICES, combatStay = ns.COMBAT_STAY_CHOICES, hoverStay = ns.HOVER_STAY_CHOICES }
+-- A bar, after the last key press (no "at once": a key press is over before
+-- the bar could show).
+ns.KEY_STAY_CHOICES = { 1, 2, 3, 5, 10 }
+ns.CHOICES = { chatStay = ns.STAY_CHOICES, combatStay = ns.COMBAT_STAY_CHOICES, hoverStay = ns.HOVER_STAY_CHOICES,
+	keyStay = ns.KEY_STAY_CHOICES }
 
 -- Whether a value is one of a setting's choices.
 function ns.IsChoice(key, value)
@@ -291,7 +300,7 @@ local KNOWN = { settings = true, captured = true, minimap = true, window = true,
 
 -- The settings window's size: the default, and the smallest and largest it may be
 -- dragged to (the smallest still fits everything).
-ns.WINDOW = { width = 780, height = 600, minWidth = 710, minHeight = 540, maxWidth = 1600, maxHeight = 1100 }
+ns.WINDOW = { width = 780, height = 600, minWidth = 710, minHeight = 580, maxWidth = 1600, maxHeight = 1100 }
 
 -- A number that is not NaN or infinite.
 local function Finite(value)
@@ -400,7 +409,7 @@ local function Changed()
 end
 ns.Changed = Changed
 
--- Sets a yes / no setting ("enabled", "combat", "hover", "chatTyping", "chatPlayers", "chatGame").
+-- Sets a yes / no setting ("enabled", "combat", "hover", "keys", "chatTyping", "chatPlayers", "chatGame").
 function ns.SetFlag(key, value)
 	if type(ns.DEFAULTS[key]) ~= "boolean" then
 		return false
@@ -410,7 +419,7 @@ function ns.SetFlag(key, value)
 	return true
 end
 
--- Sets a setting with a few choices ("chatStay", "combatStay", "hoverStay") to one of them.
+-- Sets a setting with a few choices ("chatStay", "combatStay", "hoverStay", "keyStay") to one of them.
 function ns.SetChoice(key, value)
 	if not ns.IsChoice(key, value) then
 		return false
@@ -433,6 +442,11 @@ end
 -- How long a part stays after the pointer leaves it: one of HOVER_STAY_CHOICES.
 function ns.SetHoverStay(seconds)
 	return ns.SetChoice("hoverStay", seconds)
+end
+
+-- How long a bar stays after the last key press: one of KEY_STAY_CHOICES.
+function ns.SetKeyStay(seconds)
+	return ns.SetChoice("keyStay", seconds)
 end
 
 -- Hiding on or off (the minimap button's right-click).
@@ -717,6 +731,8 @@ local function PrintHelp()
 		.. " - and that long after a fight")
 	print("  " .. Y("/cv hover on") .. ", " .. Y("off") .. " - a captured part shows under the pointer; " .. Y("/cv hover stay <seconds>")
 		.. " - how long after it leaves")
+	print("  " .. Y("/cv keys on") .. ", " .. Y("off") .. " - a captured bar shows when you press a key bound to it; " .. Y("/cv keys stay <seconds>")
+		.. " - how long after")
 	print("  " .. Y("/cv chat") .. " - when a captured chat comes back: " .. Y("typing") .. ", " .. Y("players") .. ", " .. Y("game")
 		.. " " .. Y("on") .. " or " .. Y("off") .. ", " .. Y("stay <seconds>"))
 	print("  " .. Y("/cv minimap on") .. ", " .. Y("off") .. ", " .. Y("/cv status") .. ", " .. Y("/cv reset") .. ", " .. Y("/cv debug") .. " (what to send when something is wrong)")
@@ -823,6 +839,12 @@ local function HoverLine()
 		.. (s.hoverStay > 0 and (ns.StayLabel(s.hoverStay) .. " after it leaves.") or "as soon as it leaves.")
 end
 
+-- How a bar shows for a key press, in one line.
+local function KeyLine()
+	local s = ns.settings
+	return "Shown on key press: " .. OnOff(s.keys) .. "; hidden again " .. ns.StayLabel(s.keyStay) .. " after the last press."
+end
+
 -- How a captured chat comes back, in one line.
 local function ChatLine()
 	local s = ns.settings
@@ -836,6 +858,7 @@ local function PrintStatus()
 		#ns.Elements.List(), Y("/cv list"), OnOff(ns.settings.combat),
 		ns.settings.combatStay > 0 and ("after " .. ns.StayLabel(ns.settings.combatStay)) or "at once"))
 	print("  " .. HoverLine())
+	print("  " .. KeyLine())
 	print("  " .. ChatLine())
 end
 
@@ -859,6 +882,27 @@ local function HandleHover(rest)
 	end
 	ns.SetFlag("hover", onoff)
 	ns.Print("a captured part shows under the pointer: " .. OnOff(onoff) .. ".")
+end
+
+-- /cv keys: on, off, or how long a bar stays after the last key press.
+local function HandleKeys(rest)
+	local word, value = string.match(string.lower(rest or ""), "^(%S*)%s*(.-)$")
+	if word == "stay" or word == "after" or word == "time" then
+		local seconds = tonumber(value)
+		if not ns.SetKeyStay(seconds) then
+			ns.Print("say how many seconds: " .. Y("/cv keys stay 3") .. " (1, 2, 3, 5 or 10).")
+			return
+		end
+		ns.Print("a bar shown by a key press stays " .. ns.StayLabel(seconds) .. " after the last press.")
+		return
+	end
+	local onoff = ReadOnOff(word)
+	if onoff == nil then
+		ns.Print(KeyLine() .. " Use " .. Y("/cv keys on") .. " or " .. Y("off") .. "; " .. Y("/cv keys stay 3") .. " sets how long it stays.")
+		return
+	end
+	ns.SetFlag("keys", onoff)
+	ns.Print("a captured bar shows when you press a key bound to it: " .. OnOff(onoff) .. ".")
 end
 
 -- /cv chat: which of the chat settings, by the words a player might use.
@@ -917,6 +961,8 @@ local function PrintDebug()
 	print(string.format("  Chat: typing %s (last %s); last player message %s, game message %s; %d chat windows watched. %s",
 		OnOff(typing), Ago(typed), Ago(player), Ago(game), watched, ChatLine()))
 	print("  Pointer: " .. Echo(ns.Moments.HoverInfo()) .. ". " .. HoverLine())
+	local pressedLately, hooks, hookable = ns.Moments.KeyInfo()
+	print(string.format("  Keys: %s; %d of %d of the game's key functions watched. %s", Echo(pressedLately), hooks, hookable, KeyLine()))
 	local found, total, missing = 0, 0, {}
 	for _, element in ipairs(ns.Elements.List()) do
 		total = total + 1
@@ -927,15 +973,19 @@ local function PrintDebug()
 		end
 	end
 	print(string.format("  Parts found: %d of %d%s.", found, total, #missing > 0 and (" (not on screen: " .. table.concat(missing, ", ") .. ")") or ""))
-	-- The main bar, and up to five other captured parts outside the action bars.
+	-- The main bar, the controller's groups while a controller is in use, and
+	-- up to five other captured parts outside the action bars.
 	local others = 0
-	for _, element in ipairs(ns.Elements.List()) do
-		local other = element.category.key ~= "bars" and ns.db.captured[element.key]
-		if element.key == "main" or (other and others < 5) then
+	local pad = _G.GamepadMainActionBarFrame
+	local controller = type(pad) == "table" and ns.Known(ns.Call(pad.IsVisible, pad)) == true
+	for _, unit in ipairs(ns.Elements.Units()) do
+		local part = ns.Elements.PartOf(unit)
+		local other = unit.category.key ~= "bars" and ns.db.captured[part.key]
+		if unit.key == "main" or (controller and part.key == "gamepad") or (other and others < 5) then
 			if other then
 				others = others + 1
 			end
-			print("  " .. Echo(ns.Fader.Describe(element)))
+			print("  " .. Echo(ns.Fader.Describe(unit)))
 		end
 	end
 	local errors = ns.db.errors
@@ -1006,6 +1056,8 @@ local function HandleSlash(msg)
 		HandleChat(rest)
 	elseif command == "hover" or command == "mouseover" then
 		HandleHover(rest)
+	elseif command == "keys" or command == "key" or command == "press" then
+		HandleKeys(rest)
 	elseif command == "minimap" then
 		local onoff = ReadOnOff(rest)
 		if onoff == nil then

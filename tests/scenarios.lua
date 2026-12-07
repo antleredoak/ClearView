@@ -93,6 +93,40 @@ local function AllBars(check, msg)
 	end
 end
 
+-- The controller's groups (world.lua builds them as the game does): each
+-- group's frames, by the names M.pad keeps.
+local PAD_GROUPS = {
+	top = { "TopAnchor", "PageTracker", "LeftShoulderBackground", "RightShoulderBackground", "LeftShoulderIcon",
+		"RightShoulderIcon", "Selection" },
+	left = { "LeftAnchor", "LeftClassAction", "LeftInputPrompt" },
+	right = { "RightAnchor", "RightClassAction", "RightInputPrompt" },
+	both = { "BottomAnchor" },
+}
+local function PadAll(side, alpha)
+	for _, name in ipairs(PAD_GROUPS[side]) do
+		if M.pad[name]:GetAlpha() ~= alpha then return false end
+	end
+	return true
+end
+local function PadShown(side) return PadAll(side, 1) end
+local function PadHidden(side) return PadAll(side, 0) end
+-- Every group of the controller's bars: shown (Full) or hidden (Faded).
+local function PadGroups(check, msg)
+	for side in pairs(PAD_GROUPS) do
+		ok(PadAll(side, check == Full and 1 or 0), (msg or "controller") .. ": the " .. side .. " group")
+	end
+end
+-- Only this group of the controller's bars shows (nil: none does).
+local function PadOnly(side, msg)
+	for other in pairs(PAD_GROUPS) do
+		if other == side then
+			ok(PadShown(other), msg .. ": the " .. other .. " group shown")
+		else
+			ok(PadHidden(other), msg .. ": the " .. other .. " group hidden")
+		end
+	end
+end
+
 -- The settings window, opened.
 local function Window(ns)
 	if not ns.Options.IsShown() then ns.Options.Toggle() end
@@ -1072,7 +1106,7 @@ Scenario("window: bigger by default; the corner grip resizes it, within limits",
 	ok(grip:GetFrameLevel() > ClearViewOptions:GetFrameLevel(), "above the window")
 	ok(ClearViewOptions:IsResizable(), "resizable")
 	local minW, minH, maxW, maxH = ClearViewOptions:GetResizeBounds()
-	ok(minW == 710 and minH == 540 and maxW == 1600 and maxH == 1100, "limits: 710 x 540 to 1600 x 1100")
+	ok(minW == 710 and minH == 580 and maxW == 1600 and maxH == 1100, "limits: 710 x 580 to 1600 x 1100")
 	grip.scripts.OnEnter(grip)
 	ok(string.find(Tooltip(), "bigger or smaller", 1, true) ~= nil, "its tooltip says what it does")
 	grip.scripts.OnLeave(grip)
@@ -1097,7 +1131,7 @@ Scenario("window: bigger by default; the corner grip resizes it, within limits",
 	ok(combatRows[1].text:GetWidth() > 100, "After a fight has more room")
 	M.DragResize(ClearViewOptions, grip, 100, 100)
 	w, h = Size()
-	ok(w == 710 and h == 540, "never smaller than 710 x 540")
+	ok(w == 710 and h == 580, "never smaller than 710 x 580")
 	M.DragResize(ClearViewOptions, grip, 4000, 4000)
 	w, h = Size()
 	ok(w == 1600 and h == 1100, "never bigger than 1600 x 1100")
@@ -1139,7 +1173,7 @@ Scenario("window: a size kept from a bigger screen is made to fit this one", fun
 		before = function() M.screenW, M.screenH = 800, 500 end })
 	Window(ns)
 	w, h = Size()
-	ok(w == 780 and h == 540, string.format("never below the smallest, even on a tiny screen: %d x %d", w, h))
+	ok(w == 780 and h == 580, string.format("never below the smallest, even on a tiny screen: %d x %d", w, h))
 end)
 
 Scenario("window: a client without resize limits still opens and resizes", function()
@@ -1173,7 +1207,7 @@ Scenario("saved data: the window's size is repaired", function()
 	eq(ns.SetWindowSize(M.Secret(900), 700), false, "a secret value too")
 	eq(next(ClearViewDB.window), nil, "still nothing saved")
 	eq(ns.SetWindowSize(5000, 100), true, "a size out of the limits")
-	ok(ClearViewDB.window.width == 1600 and ClearViewDB.window.height == 540, "is saved within them")
+	ok(ClearViewDB.window.width == 1600 and ClearViewDB.window.height == 580, "is saved within them")
 	ns.db.window = {}
 	Window(ns)
 	eq(#ClearViewDB.errors, 0, "no error")
@@ -2444,29 +2478,32 @@ end)
 
 -- The user's report (1.0.1, 2026-12-07): "we also did not account for the new
 -- controller support action bars, those dont get hidden."
-Scenario("controller bars: captured with the action bars, hidden like them", function()
+Scenario("controller bars: captured with the action bars, hidden like them, group by group", function()
 	local ns = Boot({ before = function() M.UseGamepad(true) end })
 	eq(Captured("gamepad"), true, "captured by default")
 	ok(ns.Elements.Found(ns.Elements.Get("gamepad")), "found")
 	eq(ns.Elements.Get("gamepad").category.key, "bars", "in the Action Bars group")
 	eq(ns.Elements.Get("gamepad").label, "Controller Bars", "named")
 	Wait(1)
-	ok(Faded("GamepadMainActionBarFrame"), "hidden out of combat")
+	PadGroups(Faded, "hidden out of combat")
+	ok(Full("GamepadMainActionBarFrame") and M.pad.PageUnit:GetAlpha() == 1, "the controller's frame itself is left as the game has it")
+	eq(ns.Elements.Tracked(GamepadMainActionBarFrame), nil, "not even hooked")
 	M.EnterCombat()
 	Wait(1)
-	ok(Full("GamepadMainActionBarFrame"), "back in combat")
+	PadGroups(Full, "back in combat")
 	M.LeaveCombat()
 	Wait(1)
-	ok(Faded("GamepadMainActionBarFrame"), "hidden again")
-	M.Hover(GamepadMainActionBarFramePageUnit)
+	PadGroups(Faded, "hidden again")
+	M.Hover(M.pad.RightBar)
 	Wait(0.5)
-	ok(Full("GamepadMainActionBarFrame"), "under the pointer: shown")
+	ok(PadShown("right"), "under the pointer: the right trigger's group shown")
+	ok(PadHidden("top") and PadHidden("left") and PadHidden("both"), "the other groups stay hidden")
 	M.Unhover()
 	Wait(3)
-	ok(Faded("GamepadMainActionBarFrame"), "2 s after: hidden")
+	PadGroups(Faded, "2 s after: hidden")
 	Slash("remove controller")
 	Wait(1)
-	ok(Full("GamepadMainActionBarFrame"), "let go: the game's own opacity")
+	PadGroups(Full, "let go: the game's own opacity")
 	eq(Captured("gamepad"), false, "remembered")
 end)
 
@@ -2477,7 +2514,7 @@ Scenario("controller bars: hidden frame without a controller, no error; shown on
 	Wait(1)
 	M.UseGamepad(true)
 	Wait(1)
-	ok(Faded("GamepadMainActionBarFrame"), "a controller picked up: the bars stay hidden")
+	PadGroups(Faded, "a controller picked up: the bars stay hidden")
 	eq(#ClearViewDB.errors, 0, "no error")
 end)
 
@@ -2714,6 +2751,449 @@ Scenario("a new account: the welcome once, nothing else", function()
 end)
 
 -- ---------------------------------------------------------------------------
+-- Key presses: a bar shows when a key bound to it is pressed
+-- ---------------------------------------------------------------------------
+
+-- The user's ask (1.1.0, 2026-12-07): "on keybind or press where an action is
+-- set to an action bar, the input should make the bar show up".
+Scenario("keys: Action Bar 1's key shows the main bar alone, until 3 s after the last press", function()
+	local ns = Boot()
+	eq(ns.settings.keys, true, "on by default")
+	eq(ns.settings.keyStay, 3, "3 s by default")
+	Wait(1)
+	AllBars(Faded, "hidden")
+	M.PressKey("ACTIONBUTTON3")
+	eq(M.keyPressed[#M.keyPressed], ActionButton3, "the game pressed its button (the key still works)")
+	M.Frame(0.05)
+	ok(A("MainActionBar") > 0, "on its way the next frame")
+	Wait(0.3)
+	ok(Full("MainActionBar"), "the main bar shows")
+	for _, name in ipairs(BARS) do
+		if name ~= "MainActionBar" then ok(Faded(name), name .. " stays hidden") end
+	end
+	ok(string.find(ns.Fader.Why(), "shown after a key press: Main Bar", 1, true) ~= nil, "why: " .. ns.Fader.Why())
+	Wait(2)
+	ok(Full("MainActionBar"), "2.3 s after: still shown")
+	M.PressKey("ACTIONBUTTON12")
+	Wait(2.5)
+	ok(Full("MainActionBar"), "a second press: 3 s from that one")
+	Wait(1.2)
+	ok(Faded("MainActionBar"), "3 s after the last press: hidden")
+	eq(ns.Fader.Why(), "hidden", "why")
+	Slash("keys stay 1")
+	M.PressKey("ACTIONBUTTON1")
+	Wait(0.3)
+	ok(Full("MainActionBar"), "1 s: shown")
+	Wait(1.4)
+	ok(Faded("MainActionBar"), "1 s after the press (and the fade): hidden")
+	Slash("keys stay 10")
+	M.PressKey("ACTIONBUTTON1")
+	Wait(8)
+	ok(Full("MainActionBar"), "10 s: shown 8 s after")
+end)
+
+Scenario("keys: bars 2 to 8, the pet bar and the stance bar each show alone", function()
+	Boot()
+	Wait(1)
+	local KEYS = {
+		MULTIACTIONBAR1BUTTON1 = "MultiBarBottomLeft", MULTIACTIONBAR2BUTTON4 = "MultiBarBottomRight",
+		MULTIACTIONBAR3BUTTON12 = "MultiBarRight", MULTIACTIONBAR4BUTTON2 = "MultiBarLeft", MULTIACTIONBAR5BUTTON1 = "MultiBar5",
+		MULTIACTIONBAR6BUTTON6 = "MultiBar6", MULTIACTIONBAR7BUTTON7 = "MultiBar7", BONUSACTIONBUTTON3 = "PetActionBar",
+		SHAPESHIFTBUTTON2 = "StanceBar",
+	}
+	for command, bar in pairs(KEYS) do
+		M.PressKey(command)
+		Wait(0.3)
+		for _, name in ipairs(BARS) do
+			if name == bar then
+				ok(Full(name), command .. ": " .. name .. " shows")
+			else
+				ok(Faded(name), command .. ": " .. name .. " stays hidden")
+			end
+		end
+		PadGroups(Faded, command .. ": the controller's bars")
+		Wait(3.5)
+		ok(Faded(bar), command .. ": hidden again")
+	end
+end)
+
+Scenario("keys: a vehicle's bar has the keys: nothing shows; a key with no button: nothing", function()
+	local ns = Boot()
+	Wait(1)
+	M.override = true
+	M.PressKey("ACTIONBUTTON2")
+	eq(M.keyPressed[#M.keyPressed], OverrideActionBarButton2, "the vehicle's button was pressed")
+	M.PressKey("ACTIONBUTTON9")
+	Wait(0.5)
+	AllBars(Faded, "no part shows")
+	eq(ns.Fader.Why(), "hidden", "why")
+	M.override = false
+end)
+
+Scenario("keys: not captured, hiding off, Show on key press off: nothing, and not kept for later", function()
+	local ns = Boot()
+	Wait(1)
+	Slash("remove main")
+	M.PressKey("ACTIONBUTTON1")
+	Wait(0.5)
+	eq(ns.Fader.Current("main"), nil, "not captured: left to the game")
+	Slash("add main")
+	Wait(0.7)
+	ok(Faded("MainActionBar"), "captured again a moment later: the earlier press does not count")
+	Slash("remove main")
+	M.PressKey("ACTIONBUTTON1")
+	Slash("add main")
+	Wait(0.7)
+	ok(Faded("MainActionBar"), "captured again at once: a press while it was let go does not count")
+	M.PressKey("ACTIONBUTTON1")
+	Wait(0.3)
+	ok(Full("MainActionBar"), "a press: shown")
+	Slash("remove main")
+	Slash("add main")
+	Wait(0.7)
+	ok(Faded("MainActionBar"), "let go and captured again at once: hidden, the press forgotten")
+	M.PressKey("ACTIONBUTTON1")
+	Slash("off")
+	Slash("on")
+	Wait(0.7)
+	ok(Faded("MainActionBar"), "hiding off and on again at once: hidden, the press forgotten")
+	Slash("off")
+	M.PressKey("ACTIONBUTTON1")
+	Wait(0.5)
+	Slash("on")
+	Wait(0.7)
+	ok(Faded("MainActionBar"), "a press while hiding was off does not count once it is on")
+	Slash("keys off")
+	eq(ns.settings.keys, false, "turned off")
+	M.PressKey("ACTIONBUTTON1")
+	Wait(0.5)
+	ok(Faded("MainActionBar"), "off: a press shows nothing")
+	Slash("keys on")
+	Wait(0.5)
+	ok(Faded("MainActionBar"), "turned on again: the press from before does not count")
+	M.PressKey("ACTIONBUTTON1")
+	Wait(0.5)
+	ok(Full("MainActionBar"), "on: shown")
+	M.PressKey("ACTIONBUTTON1")
+	Slash("keys off")
+	Wait(0.7)
+	ok(Faded("MainActionBar"), "turned off while shown: hides")
+	Slash("keys on")
+	M.PressKey("ACTIONBUTTON1")
+	Slash("keys off")
+	Slash("keys on")
+	Wait(0.7)
+	ok(Faded("MainActionBar"), "off and on again at once: the press from before is forgotten")
+end)
+
+Scenario("keys: what you do yourself: shown in the test, and in combat with Show in combat off", function()
+	local ns = Boot()
+	Wait(1)
+	Slash("test")
+	M.PressKey("ACTIONBUTTON1")
+	Wait(0.5)
+	ok(Full("MainActionBar"), "a press in the test shows the bar")
+	ok(Faded("MultiBarBottomLeft"), "the rest stays hidden")
+	Wait(5)
+	Slash("off")
+	Slash("test")
+	M.PressKey("MULTIACTIONBAR1BUTTON1")
+	Wait(0.5)
+	ok(Full("MultiBarBottomLeft"), "hiding off, the test running: a press counts")
+	Wait(5)
+	ok(Full("MultiBarBottomLeft") and ns.Fader.Current("bar2") == nil, "the test over: the game's")
+	Slash("on")
+	Slash("combat off")
+	M.EnterCombat()
+	Wait(0.7)
+	AllBars(Faded, "in combat, Show in combat off: hidden")
+	M.PressKey("ACTIONBUTTON4")
+	Wait(0.5)
+	ok(Full("MainActionBar"), "a press in combat shows the bar")
+	M.LeaveCombat()
+	Edit = nil
+end)
+
+-- The user (2026-12-07): "the right trigger activates this grouping shown in the
+-- screenshot, theres also a grouping on the left side. ideally we'd only display
+-- the one associated to the side/group."
+Scenario("controller: holding the right trigger shows only its group, until 3 s after letting go", function()
+	local ns = Boot({ before = function() M.UseGamepad(true) end })
+	Wait(1)
+	PadGroups(Faded, "hidden")
+	M.HoldTrigger("right", true)
+	Wait(0.3)
+	PadOnly("right", "right trigger held")
+	AllBars(Faded, "the keyboard's bars")
+	ok(string.find(ns.Fader.Why(), "shown while a trigger is held: Controller Bars, right trigger", 1, true) ~= nil, "why: " .. ns.Fader.Why())
+	Wait(6)
+	PadOnly("right", "held for 6 s: still")
+	M.PadButton(6)
+	eq(M.padPressed.bar, M.pad.RightBar, "the game pressed the right trigger's bar")
+	eq(M.padPressed.button:GetParent(), M.pad.RightBar.Right, "a face button: with a trigger held, an action")
+	M.HoldTrigger("right", false)
+	Wait(2.5)
+	PadOnly("right", "let go 2.5 s ago")
+	Wait(1.2)
+	PadGroups(Faded, "3 s after letting go (and the fade)")
+	M.HoldTrigger("left", true)
+	Wait(0.3)
+	PadOnly("left", "left trigger held")
+	M.HoldTrigger("left", false)
+	Wait(3.8)
+	M.HoldTrigger("left", true)
+	M.HoldTrigger("right", true)
+	Wait(0.3)
+	PadOnly("both", "both triggers held")
+	M.HoldTrigger("left", false)
+	M.HoldTrigger("right", false)
+	Wait(3.8)
+	PadGroups(Faded, "let go")
+end)
+
+Scenario("controller: a button with no trigger shows the top group; shoulder buttons the top group too", function()
+	local ns = Boot({ before = function() M.UseGamepad(true) end })
+	Wait(1)
+	-- The top bar's face buttons are the game's own (Interact, Inspect, Back, Jump).
+	for index = 5, 8 do
+		M.PadButton(index)
+		eq(M.padPressed.button:GetParent(), M.pad.TopBar.Right, "button " .. index .. " is one of the top bar's face buttons")
+	end
+	Wait(0.5)
+	PadGroups(Faded, "Interact, Inspect, Back or Jump: nothing shows")
+	M.PadButton(3)
+	eq(M.padPressed.bar, M.pad.TopBar, "the game pressed the top bar")
+	Wait(0.3)
+	PadOnly("top", "a d-pad button")
+	ok(string.find(ns.Fader.Why(), "shown after a key press: Controller Bars, no trigger", 1, true) ~= nil, "why: " .. ns.Fader.Why())
+	Wait(3.5)
+	PadGroups(Faded, "3 s after")
+	M.HoldShoulder("left", true)
+	Wait(0.3)
+	PadOnly("top", "a shoulder button held: its target bar takes the top bar's place")
+	Wait(5)
+	PadOnly("top", "held 5 s: still")
+	M.HoldShoulder("left", false)
+	Wait(3.8)
+	PadGroups(Faded, "let go")
+	-- Held in a frame where the game says nothing: the next look still sees it.
+	M.triggers.right = true
+	M.PickActiveBar()
+	Wait(0.3)
+	PadOnly("right", "a trigger the hook did not see: the look finds it")
+	M.triggers.right = false
+	M.PickActiveBar()
+	Wait(3.8)
+	PadGroups(Faded, "and its release")
+end)
+
+Scenario("controller: a stance bar the game puts in the right group's place shows with that group", function()
+	Boot({ before = function() M.UseGamepad(true) end })
+	Wait(1)
+	M.PadOverride("Right", true)
+	M.HoldTrigger("right", true)
+	eq(M.activeBar, M.pad.StanceBar, "the game chose the stance bar")
+	Wait(0.3)
+	PadOnly("right", "its group shows")
+	M.HoldTrigger("right", false)
+	Wait(3.5)
+	M.PadOverride("Right", false)
+	M.PadButton(1)
+	eq(M.activeBar, M.pad.TopBar, "back in the top group's place")
+	Wait(0.3)
+	PadOnly("top", "a press")
+	Wait(3.8)
+	-- In the top bar's place, its face buttons are stances, not Jump and the like.
+	M.PadOverride("Top", true)
+	M.PadButton(7)
+	eq(M.padPressed.bar, M.pad.StanceBar, "the stance bar pressed")
+	Wait(0.3)
+	PadOnly("top", "a face button of a stance bar in the top bar's place")
+	M.PadOverride("Top", false)
+end)
+
+Scenario("controller: a class action button in its open flyout keeps the game's opacity", function()
+	local ns = Boot({ before = function() M.UseGamepad(true) end })
+	Wait(1)
+	ok(M.pad.LeftClassAction:GetAlpha() == 0, "hidden with its group")
+	M.OpenClassFlyout("Left", true)
+	Wait(0.3)
+	eq(M.pad.LeftClassAction:GetAlpha(), 1, "in the flyout: the game's own opacity")
+	ok(PadHidden("right") and PadHidden("top"), "the rest stays hidden")
+	M.OpenClassFlyout("Left", false)
+	Wait(0.7)
+	eq(M.pad.LeftClassAction:GetAlpha(), 0, "back in its place: hidden with its group")
+	eq(#ClearViewDB.errors, 0, "no error")
+end)
+
+Scenario("controller: no controller in use: a trigger is not looked at (its press counts once)", function()
+	local ns = Boot()
+	Wait(1)
+	M.HoldTrigger("right", true)
+	Wait(0.3)
+	eq(ns.Fader.Current("gamepad:right"), 1, "the press itself counts (the game hides the frame anyway)")
+	Wait(4)
+	eq(ns.Fader.Current("gamepad:right"), 0, "held, but the controller's bars are not on screen: not held up")
+	M.HoldTrigger("right", false)
+end)
+
+Scenario("controller: Show on key press off: triggers and buttons bring nothing back", function()
+	Boot({ before = function() M.UseGamepad(true) end })
+	Wait(1)
+	Slash("keys off")
+	M.HoldTrigger("right", true)
+	M.PadButton(1)
+	Wait(0.5)
+	PadGroups(Faded, "off")
+	Slash("keys on")
+	Wait(0.3)
+	PadOnly("right", "on again, still held: its group shows")
+	M.HoldTrigger("right", false)
+	Wait(3.5)
+end)
+
+Scenario("controller: a client without the groups: the whole frame shows for any press", function()
+	local ns = Boot({ before = function()
+		M.UseGamepad(true)
+		M.noPageUnit = true
+	end, afterScreen = function()
+		rawset(GamepadMainActionBarFrame, "PressActionButton", function() end)
+	end })
+	Wait(1)
+	ok(Faded("GamepadMainActionBarFrame"), "hidden as one")
+	M.PadButton(1)
+	Wait(0.3)
+	ok(Full("GamepadMainActionBarFrame"), "a press: shown")
+	Wait(3.5)
+	ok(Faded("GamepadMainActionBarFrame"), "and hidden again")
+	M.noPageUnit = nil
+end)
+
+Scenario("keys: the game's functions missing, late, odd or failing: no error", function()
+	local ns = Boot({ missing = { "PetActionBar", "StanceBar" }, before = function()
+		M.UseGamepad(true)
+		M.savedMode = GamepadMode
+		GamepadMode = nil
+		M.savedGetButton = GetActionButtonForID
+		GetActionButtonForID = nil
+	end })
+	Wait(1)
+	M.PressKey("ACTIONBUTTON1")
+	Wait(0.3)
+	ok(Full("MainActionBar"), "no GetActionButtonForID: Action Bar 1's keys show the main bar")
+	MultiActionButtonDown("MultiBar5", 1)
+	Wait(0.3)
+	ok(Full("MultiBar5"), "bar 6")
+	-- The controller's triggers come later (their addon loads after this one): hooked at the next rescan.
+	GamepadMode = M.savedMode
+	Wait(2.5)
+	M.HoldTrigger("left", true)
+	Wait(0.3)
+	PadOnly("left", "GamepadMode made later: watched")
+	M.HoldTrigger("left", false)
+	Wait(3.8)
+	-- A pet bar the game makes later: found and watched at the next rescan.
+	M.missing.PetActionBar = nil
+	M.GameFrame("PetActionBar")
+	rawset(PetActionBar, "PetActionButtonDown", function(self) end)
+	Wait(2.5)
+	M.PressKey("BONUSACTIONBUTTON1")
+	Wait(0.3)
+	ok(Full("PetActionBar"), "a pet bar made later: its keys show it")
+	-- A bar name the game hides: nothing, no error.
+	MultiActionButtonDown(M.Secret("MultiBar6"), 1)
+	-- The active bar cannot be read.
+	rawset(M.pad.PageUnit, "GetActiveBar", function() error("no bar") end)
+	M.PadButton(1)
+	M.HoldTrigger("right", true)
+	Wait(0.5)
+	ok(Faded("MultiBar6"), "a hidden name: nothing")
+	PadGroups(Faded, "no active bar: nothing shows")
+	M.HoldTrigger("right", false)
+	GetActionButtonForID = M.savedGetButton
+	eq(#ClearViewDB.errors, 0, "no error")
+end)
+
+Scenario("keys: the settings window: Show on key press and its Hides after", function()
+	local ns = Boot()
+	local controls = Window(ns)
+	ok(controls.keys ~= nil and controls.keyStay ~= nil, "a tick box and a choice of seconds")
+	eq(controls.keys:GetChecked(), true, "ticked")
+	local _, _, _, _, _, _, keyRows = ns.Options.Rows()
+	eq(#keyRows, 1, "its Hides after row")
+	eq(keyRows[1].title, "Hides after", "named")
+	ok(string.find(keyRows[1].tooltip, "trigger", 1, true) ~= nil, "its tooltip names the controller's triggers")
+	local keysRow = controls.keys:GetParent()
+	ok(string.find(keysRow.tooltip, "only the group of buttons you are using", 1, true) ~= nil, "Show on key press explains the controller")
+	eq(controls.keyStay.text, "3 s", "3 s")
+	M.PickMenu(controls.keyStay, "5 s")
+	eq(ns.settings.keyStay, 5, "picked 5 s")
+	local labels = {}
+	for _, r in ipairs(controls.keyStay.radios) do labels[#labels + 1] = r.text end
+	eq(table.concat(labels, ","), "1 s,2 s,3 s,5 s,10 s", "the choices")
+	controls.keys:Click()
+	eq(ns.settings.keys, false, "unticked")
+	ns.Options.Refresh()
+	eq(keyRows[1].text.textColor[1], 0.5, "Hides after grey while it is off")
+	Slash("keys on")
+	ns.Options.Refresh()
+	eq(controls.keys:GetChecked(), true, "the slash command ticks it")
+	eq(keyRows[1].text.textColor[1], 1, "and Hides after white")
+	LayoutFits(ns, "with the key rows")
+	-- At the smallest size too.
+	local _, buttons = ns.Options.Controls()
+	M.DragResize(ClearViewOptions, buttons.resize, 100, 100)
+	LayoutFits(ns, "the smallest window")
+end)
+
+Scenario("keys: the slash command", function()
+	local ns = Boot()
+	Slash("keys")
+	ok(string.find(LastChat(), "Shown on key press: |cff40ff40on|r; hidden again 3 s after the last press.", 1, true) ~= nil, "says: " .. LastChat())
+	Slash("keys stay 10")
+	eq(ns.settings.keyStay, 10, "10 s")
+	ok(string.find(LastChat(), "stays 10 s after the last press", 1, true) ~= nil, "said")
+	Slash("keys stay 0")
+	eq(ns.settings.keyStay, 10, "0 refused")
+	ok(string.find(LastChat(), "/cv keys stay 3", 1, true) ~= nil, "and says what to type")
+	Slash("keys stay soon")
+	eq(ns.settings.keyStay, 10, "words refused")
+	Slash("key off")
+	eq(ns.settings.keys, false, "/cv key off")
+	Slash("keys maybe")
+	ok(string.find(LastChat(), "Use |cffffd100/cv keys on|r", 1, true) ~= nil, "an odd word: says what to type")
+	local before = ChatCount("Shown on key press: |cffff4040off|r")
+	Slash("status")
+	eq(ChatCount("Shown on key press: |cffff4040off|r"), before + 1, "status has the line")
+	Slash("help")
+	ok(ChatCount("|cffffd100/cv keys on|r") >= 1, "help names it")
+	Slash("reset")
+	eq(ns.settings.keys, true, "reset: on")
+	eq(ns.settings.keyStay, 3, "reset: 3 s")
+	M.UseGamepad(true)
+	M.PressKey("ACTIONBUTTON1")
+	Slash("debug")
+	ok(ChatCount("Keys: Main Bar (") == 1, "debug: the last press")
+	ok(ChatCount("8 of 8 of the game's key functions watched") == 1, "debug: every key function watched")
+	ok(ChatCount("Controller Bars, right trigger: captured") == 1, "debug: the controller's groups while one is used")
+end)
+
+Scenario("saved data: Show on key press and its seconds are repaired", function()
+	local ns = Boot({ db = { welcomed = true, settings = { keys = "yes", keyStay = 0 } } })
+	eq(ns.settings.keys, true, "not a yes or no: the default")
+	eq(ns.settings.keyStay, 3, "0 is not a choice: the default")
+	ns = Boot({ db = { welcomed = true, settings = { keys = false, keyStay = 7 } } })
+	eq(ns.settings.keys, false, "kept")
+	eq(ns.settings.keyStay, 3, "7 is not a choice")
+	ns = Boot({ db = { welcomed = true, settings = { keyStay = 0 / 0 } } })
+	eq(ns.settings.keyStay, 3, "NaN")
+	ns = Boot({ db = { welcomed = true, settings = { keyStay = 10 } } })
+	eq(ns.settings.keyStay, 10, "a choice is kept")
+	ns = Boot({ db = { welcomed = true, settings = { hover = true } } })
+	eq(ns.settings.keys, true, "an older account: on")
+end)
+
+-- ---------------------------------------------------------------------------
 -- Soak: random steps, checked against what should show
 -- ---------------------------------------------------------------------------
 
@@ -2766,7 +3246,11 @@ local function PointerOn(element)
 	if focus == nil then focus = M.mouseOver end
 	if focus == WorldFrame then focus = nil end
 	for _, frame in ipairs(element.found) do
-		if frame:IsVisible() then
+		-- (A controller group's frames are the page unit's and the controller
+		-- frame's own: one the game has just moved away is not, whatever the
+		-- addon found before its next look.)
+		local moved = element.part and frame.parent ~= M.pad.PageUnit and frame.parent ~= GamepadMainActionBarFrame
+		if frame:IsVisible() and not moved then
 			if focus then
 				local f = focus
 				while f do
@@ -2787,9 +3271,9 @@ end
 local function PointerModel()
 	local p = { state = {} }
 	function p.Update(active)
-		for _, element in ipairs(M.ns.Elements.List()) do
+		for _, element in ipairs(M.ns.Elements.Units()) do
 			local key = element.key
-			if not active or not ClearViewDB.captured[key] then
+			if not active or not ClearViewDB.captured[(element.part or element).key] then
 				p.state[key] = nil
 			elseif PointerOn(element) then
 				p.state[key] = { over = true }
@@ -2814,13 +3298,98 @@ local function PointerModel()
 	return p
 end
 
+-- Key presses as the doc describes them, kept by the test from what it
+-- pressed: a press on a captured bar (Show on key press ticked, while hiding
+-- is on or a test runs) shows it until "Hides after" after; with a controller,
+-- the group of the bar the game pressed, and while a trigger or shoulder
+-- button is held (and the controller's frame is on screen), the group of the
+-- bar the game has chosen, until "Hides after" after the release. A
+-- controller group used ends the other groups' time. Forgotten for parts let
+-- go, while hiding is off and no test runs, and while Show on key press is off.
+local function KeysModel()
+	local k = { at = {}, held = nil }
+	local MULTI = { "bar2", "bar3", "bar4", "bar5", "bar6", "bar7", "bar8" }
+	local ANCHORS = { top = "TopAnchor", left = "LeftAnchor", right = "RightAnchor", both = "BottomAnchor" }
+	-- The controller's group a bar of the game sits in.
+	local function GroupOf(bar)
+		for side, label in pairs(ANCHORS) do
+			if bar and bar.parent == M.pad[label] then return "gamepad:" .. side end
+		end
+	end
+	local function PartKey(key) return string.match(key, "^(%w+)") end
+	local function Counts(key, testing)
+		local s = M.ns.settings
+		return s.keys and (s.enabled or testing) and ClearViewDB.captured[PartKey(key)] == true
+	end
+	local function Note(key)
+		if PartKey(key) == "gamepad" then
+			for other in pairs(k.at) do
+				if PartKey(other) == "gamepad" then k.at[other] = nil end
+			end
+		end
+		k.at[key] = M.now
+	end
+	local function Press(key, testing)
+		if key and Counts(key, testing) then Note(key) end
+	end
+	-- A keyboard key, by its binding.
+	function k.Command(command, testing)
+		local key
+		if string.match(command, "^ACTIONBUTTON") then
+			key = not M.override and "main" or nil
+		elseif string.match(command, "^MULTIACTIONBAR") then
+			key = MULTI[tonumber(string.match(command, "^MULTIACTIONBAR(%d)"))]
+		elseif string.match(command, "^BONUS") then
+			key = "petbar"
+		else
+			key = "stance"
+		end
+		Press(key, testing)
+	end
+	-- A controller's button, or a trigger or shoulder button going down: the
+	-- bar the game has chosen.
+	function k.Pad(testing, index)
+		if index and index >= 5 and M.activeBar == M.pad.TopBar then return end -- Interact, Inspect, Back, Jump
+		Press(GroupOf(M.activeBar), testing)
+	end
+	-- After each step: the hold, and what is forgotten.
+	function k.Update(testing)
+		local s = M.ns.settings
+		local held
+		if s.keys and (s.enabled or testing) and GamepadMainActionBarFrame:IsVisible()
+			and (M.triggers.left or M.triggers.right or M.shoulders.left or M.shoulders.right) then
+			local key = GroupOf(M.activeBar)
+			if key and Counts(key, testing) then held = key end
+		end
+		if k.held and k.held ~= held then k.at[k.held] = M.now end
+		if held then Note(held) end
+		k.held = held
+		for key in pairs(k.at) do
+			if not Counts(key, testing) then k.at[key] = nil end
+		end
+	end
+	function k.Holds(key, s)
+		if not s.keys then return false end
+		if k.held == key then return true end
+		local at = k.at[key]
+		return at ~= nil and M.now < at + s.keyStay
+	end
+	function k.Ends(s)
+		local ends = {}
+		for _, at in pairs(k.at) do ends[#ends + 1] = at + s.keyStay end
+		return ends
+	end
+	return k
+end
+
 -- What a part should show once settled: nil (the game's), 1 or 0. The rule,
 -- written again here from the doc, not from the addon.
-local function Expected(element, s, testing, chat, pointer)
-	if not ClearViewDB.captured[element.key] then return nil end
+local function Expected(element, s, testing, chat, pointer, keys)
+	if not ClearViewDB.captured[(element.part or element).key] then return nil end
 	if not s.enabled and not testing then return nil end
 	if M.editMode then return 1 end
 	if pointer and pointer.Holds(element.key, s) then return 1 end
+	if keys and keys.Holds(element.key, s) then return 1 end
 	local isChat = element.category.key == "chat"
 	if isChat and s.chatTyping and M.IsTyping() then return 1 end
 	if testing then return 0 end
@@ -2835,11 +3404,23 @@ Scenario("soak: random steps, every part where it should be", function()
 	local chat = ChatModel()
 	M.onLine = chat.OnLine
 	local pointer = PointerModel()
+	local keys = KeysModel()
 	local wasTyping = false
-	local ns = Boot()
+	local ns = Boot({ before = function() M.UseGamepad(true) end })
 	local rnd = Rng(SOAK_SEED)
-	local elements = ns.Elements.List()
+	local parts = ns.Elements.List()
+	local elements = ns.Elements.Units()
+	local keySeen = 0 -- checks where a part showed only for a key press or a held trigger
+	local padSeen = 0 -- ... of them, one of the controller's groups
 	local testUntil -- when the test the soak started ends
+	local function Testing() return testUntil ~= nil and M.now < testUntil end
+	local function PressAKey()
+		local commands = { "ACTIONBUTTON" .. rnd(12), "MULTIACTIONBAR" .. rnd(7) .. "BUTTON" .. rnd(12),
+			"BONUSACTIONBUTTON" .. rnd(10), "SHAPESHIFTBUTTON" .. rnd(6) }
+		local command = commands[rnd(#commands)]
+		M.PressKey(command)
+		keys.Command(command, Testing())
+	end
 	local chatSeen = 0 -- checks where the chat showed and the rest was hidden
 	local pointerSeen = 0 -- checks where a part showed only for the pointer
 	local checks = 0
@@ -2858,7 +3439,7 @@ Scenario("soak: random steps, every part where it should be", function()
 			local result = ns.Test()
 			if result == "started" then testUntil = M.now + 5 elseif result == "stopped" then testUntil = nil end
 		end,
-		function() ns.SetCaptured(elements[rnd(#elements)].key, rnd(3) ~= 1) end,
+		function() ns.SetCaptured(parts[rnd(#parts)].key, rnd(3) ~= 1) end,
 		function()
 			local cats = ns.Elements.Categories()
 			ns.SetGroupCaptured(rnd(6) == 1 and "all" or cats[rnd(#cats)].key, rnd(2) == 1)
@@ -2927,6 +3508,49 @@ Scenario("soak: random steps, every part where it should be", function()
 		-- After a fight.
 		function() ns.SetCombatStay(ns.COMBAT_STAY_CHOICES[rnd(#ns.COMBAT_STAY_CHOICES)]) end,
 		function() ns.SetGroupCaptured("chat", rnd(4) ~= 1) end,
+		-- Key presses: the keyboard's bars, a controller's buttons, triggers and
+		-- shoulder buttons, and the settings.
+		PressAKey, PressAKey, PressAKey,
+		function()
+			local index = rnd(8)
+			M.PadButton(index)
+			keys.Pad(Testing(), index)
+		end,
+		function()
+			local side = rnd(2) == 1 and "left" or "right"
+			local down = not M.triggers[side]
+			M.HoldTrigger(side, down)
+			if down then keys.Pad(Testing()) end
+		end,
+		function()
+			local side = rnd(2) == 1 and "left" or "right"
+			local down = not M.shoulders[side]
+			M.HoldShoulder(side, down)
+			if down then keys.Pad(Testing()) end
+		end,
+		function()
+			for _, side in ipairs({ "left", "right" }) do
+				if M.triggers[side] then M.HoldTrigger(side, false) end
+				if M.shoulders[side] then M.HoldShoulder(side, false) end
+			end
+		end,
+		function() ns.SetFlag("keys", rnd(4) ~= 1) end,
+		function() ns.SetKeyStay(ns.KEY_STAY_CHOICES[rnd(#ns.KEY_STAY_CHOICES)]) end,
+		function() M.UseGamepad(not M.gamepad) end,
+		function()
+			if M.overrideSide then
+				M.PadOverride(M.overrideSide, false)
+				M.overrideSide = nil
+			else
+				M.overrideSide = ({ "Top", "Left", "Right", "Bottom" })[rnd(4)]
+				M.PadOverride(M.overrideSide, true)
+			end
+		end,
+		function()
+			local side = rnd(2) == 1 and "Left" or "Right"
+			M.OpenClassFlyout(side, M.pad[side .. "ClassAction"].parent == M.pad.PageUnit)
+		end,
+		function() M.override = not M.override end,
 	}
 	-- Quiet again (otherwise the walk would rarely see a part hidden): out of
 	-- combat, Edit Mode closed, hiding on, some parts captured.
@@ -2934,7 +3558,7 @@ Scenario("soak: random steps, every part where it should be", function()
 		if M.combat then M.LeaveCombat() end
 		if M.editMode then M.ExitEditMode() end
 		if rnd(2) == 1 then ns.SetFlag("enabled", true) end
-		if rnd(3) == 1 then ns.SetCaptured(elements[rnd(#elements)].key, true) end
+		if rnd(3) == 1 then ns.SetCaptured(parts[rnd(#parts)].key, true) end
 	end
 	for _ = 1, 6 do ACTIONS[#ACTIONS + 1] = Calm end
 	local seen = { game = 0, shown = 0, hidden = 0 }
@@ -2946,8 +3570,9 @@ Scenario("soak: random steps, every part where it should be", function()
 		-- When your last fight ended (the Calm step ends one too).
 		if wasFighting and not M.combat then chat.combatEnd = M.now end
 		wasFighting = M.combat
-		-- The pointer, as the addon will see it from its next look.
+		-- The pointer and the keys, as the addon will see them from its next look.
 		pointer.Update(ns.settings.enabled or (testUntil ~= nil and M.now < testUntil))
+		keys.Update(Testing())
 		-- When you stopped typing.
 		local typing = M.IsTyping()
 		if wasTyping and not typing then chat.typedEnd = M.now end
@@ -2987,6 +3612,7 @@ Scenario("soak: random steps, every part where it should be", function()
 			local fightUntil = chat.combatEnd and (chat.combatEnd + ns.settings.combatStay) or -1e9
 			local ends = { testUntil or -1e9, chat.HeldUntil(ns.settings) or -1e9, fightUntil }
 			for _, at in ipairs(pointer.Ends(ns.settings)) do ends[#ends + 1] = at end
+			for _, at in ipairs(keys.Ends(ns.settings)) do ends[#ends + 1] = at end
 			for _, at in ipairs(ends) do
 				if math.abs(at - M.now) < 0.7 then near = math.max(near or at, at) end
 			end
@@ -2996,14 +3622,19 @@ Scenario("soak: random steps, every part where it should be", function()
 		local testing = testUntil ~= nil and M.now < testUntil
 		if testUntil and not testing then testUntil = nil end
 		if not ns.settings.enabled and not testing then pointer.Update(false) end -- (a test ended with hiding off)
+		keys.Update(testing)
 		local restHidden = false
 		for _, element in ipairs(elements) do
-			if element.category.key ~= "chat" and Expected(element, ns.settings, testing, chat, pointer) == 0 then restHidden = true end
+			if element.category.key ~= "chat" and Expected(element, ns.settings, testing, chat, pointer, keys) == 0 then restHidden = true end
 		end
 		for _, element in ipairs(elements) do
-			local want = Expected(element, ns.settings, testing, chat, pointer)
+			local want = Expected(element, ns.settings, testing, chat, pointer, keys)
 			if want == 1 and pointer.Holds(element.key, ns.settings) and Expected(element, ns.settings, testing, chat, nil) == 0 then
 				pointerSeen = pointerSeen + 1
+			end
+			if want == 1 and keys.Holds(element.key, ns.settings) and Expected(element, ns.settings, testing, chat, nil) == 0 then
+				keySeen = keySeen + 1
+				if element.part then padSeen = padSeen + 1 end
 			end
 			if element.key == "chatwindows" and want == 1 and restHidden then chatSeen = chatSeen + 1 end
 			local have = ns.Fader.Current(element.key)
@@ -3049,6 +3680,11 @@ Scenario("soak: random steps, every part where it should be", function()
 	ok(chatSeen >= SOAK_STEPS / 20, string.format("soak: the chat held up in only %d of %d steps", chatSeen, SOAK_STEPS))
 	SOAK_SEEN.pointer = pointerSeen
 	ok(pointerSeen >= SOAK_STEPS / 20, string.format("soak: a part shown for the pointer in only %d checks of %d steps", pointerSeen, SOAK_STEPS))
+	SOAK_SEEN.keys = keySeen
+	ok(keySeen >= SOAK_STEPS / 40, string.format("soak: a part shown for a key in only %d checks of %d steps", keySeen, SOAK_STEPS))
+	ok(keySeen - padSeen >= SOAK_STEPS / 200, string.format("soak: a keyboard's bar shown for a key in only %d checks of %d steps", keySeen - padSeen, SOAK_STEPS))
+	SOAK_SEEN.pad = padSeen
+	ok(padSeen >= SOAK_STEPS / 200, string.format("soak: a controller group shown for a key in only %d checks of %d steps", padSeen, SOAK_STEPS))
 	M.onLine = nil
 	count = count + checks
 end)

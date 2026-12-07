@@ -25,7 +25,8 @@ ns.Elements = Elements
 -- element: key, label, tip (the settings window's tooltip), frames (names, or a
 -- function giving frames), follow (true: its frames are looked for again at
 -- every look, 10 times a second while hiding runs), captured (true: captured
--- until the player says otherwise).
+-- until the player says otherwise), pieces (instead of frames: parts of it
+-- that hide and show on their own, each with key, label and frames).
 
 -- The names of the chat windows the game has made (it makes more for whisper
 -- windows).
@@ -85,6 +86,70 @@ local function StatusBar(which, fallback)
 	end
 end
 
+-- The controller's action bars (Blizzard_GamepadActionBars) come in groups, one
+-- for each way of holding the triggers: the left trigger's group on the left,
+-- the right trigger's on the right, the bottom group for both, and the top
+-- group for neither (with the shoulder buttons' art and the page tracker above
+-- it). The game's own bars for targeting, stances or a possessed pet take a
+-- group's place inside it. So the controller's frame stays as the game has it
+-- and each group is hidden on its own: one group can show while the others stay
+-- hidden. Each group is found by the keys the game gives its frames; anything
+-- else under the controller's frame goes with the top group. A frame the game
+-- moves out (a class action button inside its open flyout) is let go.
+local GAMEPAD_SIDES = {
+	left = { parentKeys = { "LeftCenteredAnchor", "LeftClassAction", "LeftInputPrompt" } },
+	right = { parentKeys = { "RightCenteredAnchor", "RightClassAction", "RightInputPrompt" } },
+	both = { parentKeys = { "BottomCenteredAnchor" } },
+}
+local gamepadGroups -- this look's groups (found again at every look)
+
+local function GamepadGroups()
+	if gamepadGroups then
+		return gamepadGroups
+	end
+	local groups = { top = {}, left = {}, right = {}, both = {} }
+	gamepadGroups = groups
+	local root = _G.GamepadMainActionBarFrame
+	if type(root) ~= "table" then
+		return groups
+	end
+	local unit = rawget(root, "PageUnit")
+	if type(unit) ~= "table" then
+		-- No groups in this client: the whole frame is one.
+		groups.top[1] = root
+		return groups
+	end
+	local sideOf = {}
+	for side, spec in pairs(GAMEPAD_SIDES) do
+		for _, key in ipairs(spec.parentKeys) do
+			local frame = rawget(unit, key)
+			if type(frame) == "table" then
+				sideOf[frame] = side
+			end
+		end
+	end
+	local function Add(...)
+		for i = 1, select("#", ...) do
+			local frame = select(i, ...)
+			if type(frame) == "table" and frame ~= unit then
+				local group = groups[sideOf[frame] or "top"]
+				group[#group + 1] = frame
+			end
+		end
+	end
+	for _, holder in ipairs({ unit, root }) do
+		Add(ns.Call(holder.GetChildren, holder))
+		Add(ns.Call(holder.GetRegions, holder))
+	end
+	return groups
+end
+
+local function GamepadGroup(side)
+	return function()
+		return GamepadGroups()[side]
+	end
+end
+
 local CATEGORIES = {
 	{
 		key = "bars", label = "Action Bars",
@@ -101,7 +166,13 @@ local CATEGORIES = {
 			{ key = "stance", label = "Stance Bar", frames = { "StanceBar" }, captured = true, tip = "Stances, forms, auras and stealth." },
 			{ key = "petbar", label = "Pet Bar", frames = { "PetActionBar" }, captured = true, tip = "Your pet's actions." },
 			{ key = "totembar", label = "Totem Bar", frames = { "MultiCastActionBarFrame" }, captured = true, tip = "The shaman's totem bar." },
-			{ key = "gamepad", label = "Controller Bars", frames = { "GamepadMainActionBarFrame" }, captured = true, tip = "The action bars the game shows when you play with a controller: the bar pages, the friendly, hostile and shortcut target bars, and the two class action buttons." },
+			{ key = "gamepad", label = "Controller Bars", captured = true, tip = "The action bars the game shows when you play with a controller: the bar pages, the friendly, hostile and shortcut target bars, and the two class action buttons. A key press shows only the group of buttons you are using.",
+				pieces = {
+					{ key = "gamepad:top", label = "Controller Bars, no trigger", frames = GamepadGroup("top") },
+					{ key = "gamepad:left", label = "Controller Bars, left trigger", frames = GamepadGroup("left") },
+					{ key = "gamepad:right", label = "Controller Bars, right trigger", frames = GamepadGroup("right") },
+					{ key = "gamepad:both", label = "Controller Bars, both triggers", frames = GamepadGroup("both") },
+				} },
 		},
 	},
 	{
@@ -174,7 +245,10 @@ local CATEGORIES = {
 	},
 }
 
-local list, byKey, categoryByKey = {}, {}, {}
+-- What fades on its own (a "unit"): each part, or each piece of a part made of
+-- pieces (the controller's groups). A piece is captured with its part and has
+-- the part's group; it is always looked for again at every look.
+local list, byKey, categoryByKey, units = {}, {}, {}, {}
 for _, category in ipairs(CATEGORIES) do
 	categoryByKey[category.key] = category
 	for _, element in ipairs(category.elements) do
@@ -183,6 +257,14 @@ for _, category in ipairs(CATEGORIES) do
 		element.found = {} -- the frames found on screen now
 		list[#list + 1] = element
 		byKey[element.key] = element
+		if element.pieces then
+			for _, piece in ipairs(element.pieces) do
+				piece.part, piece.category, piece.found, piece.follow = element, category, {}, true
+				units[#units + 1] = piece
+			end
+		else
+			units[#units + 1] = element
+		end
 	end
 end
 
@@ -192,6 +274,16 @@ end
 
 function Elements.List()
 	return list
+end
+
+-- Every unit: the parts, with a part made of pieces in its pieces' place.
+function Elements.Units()
+	return units
+end
+
+-- The part a unit belongs to (a part is its own).
+function Elements.PartOf(unit)
+	return unit.part or unit
 end
 
 function Elements.Get(key)
@@ -340,22 +432,41 @@ local function Rescan(element)
 	element.found = found
 end
 
--- Looks for each part's frames again (chat windows come and go; some of the
--- game's frames are made later).
-function Elements.Scan()
+-- A part made of pieces has its pieces' frames.
+local function GatherPieces()
 	for _, element in ipairs(list) do
-		Rescan(element)
+		if element.pieces then
+			local found = {}
+			for _, piece in ipairs(element.pieces) do
+				for _, frame in ipairs(piece.found) do
+					found[#found + 1] = frame
+				end
+			end
+			element.found = found
+		end
 	end
 end
 
--- Looks again only at the parts that follow a bar between holders (the status
--- bars): cheap, done at every look.
+-- Looks for each unit's frames again (chat windows come and go; some of the
+-- game's frames are made later).
+function Elements.Scan()
+	gamepadGroups = nil
+	for _, unit in ipairs(units) do
+		Rescan(unit)
+	end
+	GatherPieces()
+end
+
+-- Looks again only at the units that follow their frames (the status bars
+-- between holders, the controller's groups): cheap, done at every look.
 function Elements.Follow()
-	for _, element in ipairs(list) do
-		if element.follow then
-			Rescan(element)
+	gamepadGroups = nil
+	for _, unit in ipairs(units) do
+		if unit.follow then
+			Rescan(unit)
 		end
 	end
+	GatherPieces()
 end
 
 -- ---------------------------------------------------------------------------
@@ -407,6 +518,22 @@ function Elements.PointerOver(element, focus)
 		end
 	end
 	return false
+end
+
+-- The unit that holds a frame of the game (a bar, a button on it): one of its
+-- frames is that frame or lies around it. nil when no unit does.
+function Elements.UnitOf(frame)
+	if type(frame) ~= "table" then
+		return nil
+	end
+	for _, unit in ipairs(units) do
+		for _, own in ipairs(unit.found) do
+			if Inside(frame, own) then
+				return unit
+			end
+		end
+	end
+	return nil
 end
 
 -- The game's own opacity of a frame and the hiding on it (for tests and diagnosis).

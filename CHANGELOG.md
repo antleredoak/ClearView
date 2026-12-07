@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-12-07)
+
+- Show on key press: a hidden action bar shows when you press a key bound to one of its buttons, and hides again 3 seconds after your last press (you can change the delay, or turn it off). Each bar shows on its own.
+- With a controller, only the group of buttons you are using shows: the right trigger's group while you hold the right trigger, the left trigger's with the left, the bottom group with both, the top group with neither (its Interact, Inspect, Back and Jump buttons do not count). The group stays while you hold the trigger and hides 3 seconds after you let go. The shoulder buttons show the top group, where the game puts its targeting bars.
+- The Controller Bars now hide group by group, so one group can show while the others stay hidden.
+- The settings window is a little taller at its smallest (580 instead of 540), to fit the two new settings.
+
 ## 1.1.0 (2026-12-07)
 
 - The controller's action bars (the bars the game shows when you play with a controller) are a part of their own, Controller Bars, captured with the other action bars.

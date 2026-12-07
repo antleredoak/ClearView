@@ -156,6 +156,39 @@ for fname, code in sources.items():
         checked.add("SOUNDKIT." + key)
         if not re.search(r"\b" + key + r"\s*=", ui_lua):
             problems.append(f"{fname}: SOUNDKIT.{key} is not in the UI source")
+    # The game's functions the addon hooks: by name in KEY_HOOKS ({ owner = "X", name = "Y" }),
+    # or in a hooksecurefunc call. A global function, or a method of the game's.
+    for owner, name in set(re.findall(r'\{\s*(?:owner\s*=\s*"(\w+)",\s*)?name\s*=\s*"(\w+)",\s*press', raw)):
+        checked.add(f"hook {owner + ':' if owner else ''}{name}")
+        if owner and owner not in ui_globals:
+            problems.append(f"{fname}: hooked table {owner} is not in the UI source")
+        if owner and name not in ui_methods:
+            problems.append(f"{fname}: hooked method {owner}.{name} is not in the UI source")
+        if not owner and name not in ui_globals:
+            problems.append(f"{fname}: hooked function {name} is not in the UI source")
+    for name in set(re.findall(r'hooksecurefunc,?\s*"(\w+)"', raw)):
+        checked.add("hook " + name)
+        if name not in ui_globals:
+            problems.append(f"{fname}: hooked function {name} is not in the UI source")
+    for name in set(re.findall(r'hooksecurefunc,\s*\w+,\s*"(\w+)"', raw)):
+        checked.add("hook :" + name)
+        if name not in widget_methods and name not in ui_methods:
+            problems.append(f"{fname}: hooked method {name} is not a widget method or a UI source method")
+    # Methods called through ns.Call(object.Method, ...): as widget methods above.
+    for method in set(re.findall(r"ns\.Call\(\w+\.([A-Z]\w*)", code)):
+        checked.add(":" + method)
+        if method not in widget_methods and method not in ui_methods:
+            problems.append(f"{fname}: method .{method} is not a widget method or a UI source method")
+    # The keys the game gives its frames (parentKey) that the addon reads.
+    for block in re.findall(r"parentKeys\s*=\s*\{([^}]*)\}", raw):
+        for key in re.findall(r'"(\w+)"', block):
+            checked.add("parentKey " + key)
+            if f'parentKey="{key}"' not in ui_xml:
+                problems.append(f"{fname}: no frame has parentKey {key} in the UI source")
+    for key in set(re.findall(r'rawget\(\w+, "(\w+)"\)', raw)):
+        checked.add("field " + key)
+        if f'parentKey="{key}"' not in ui_xml and not re.search(r"[.\s]" + key + r"\s*=[^=]", ui_lua):
+            problems.append(f"{fname}: no frame or table of the game has a field {key} in the UI source")
     # frames and functions of the game read through _G
     for g in set(re.findall(r"_G\.(\w+)", raw)):
         checked.add("_G." + g)

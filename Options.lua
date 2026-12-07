@@ -11,7 +11,8 @@
 --                    of all its parts; a part the game has not put on screen is
 --                    named in grey
 --   Settings         "Show in combat" and how long they stay "After a fight",
---                    "Show on mouse-over" and when it "Hides after", "Minimap
+--                    "Show on mouse-over" and when it "Hides after", "Show on
+--                    key press" and when it "Hides after", "Minimap
 --                    button"; under them, when a captured chat comes
 --                    back: while you type, for player messages, for game
 --                    messages, and how long it stays
@@ -61,6 +62,7 @@ local partRows, groupRows = {}, {} -- [key] = row
 local chatRows = {} -- the rows of the chat settings (grey while the chat is not captured)
 local combatRows = {} -- the "After a fight" row (grey while "Show in combat" is off)
 local hoverRows = {} -- the "Hides after" row (grey while "Show on mouse-over" is off)
+local keyRows = {} -- the key press's "Hides after" row (grey while "Show on key press" is off)
 local dimRows = {} -- rows that do nothing while another setting is off: row.dimWhen(), row.dimNote
 local chatTitle -- the "Hidden chat comes back" title (stays gold)
 local columnsUsed = {} -- [column] = pixels used from the inset's top
@@ -399,6 +401,20 @@ local function BuildList()
 			return not ns.settings.hover
 		end, "Show on mouse-over is off, so the pointer brings nothing back.")
 	y = y - STAY_ROW
+	SettingRow(column, y, "keys", "Show on key press",
+		"A captured action bar shows when you press a key bound to one of its buttons, and hides again a moment after your last press.\n\nWith a controller, only the group of buttons you are using shows: the right trigger's group while you hold the right trigger, the left trigger's with the left, the bottom group with both, the top group with neither (its Interact, Inspect, Back and Jump buttons do not count).",
+		function()
+			return ns.settings.keys
+		end, function(value)
+			ns.SetFlag("keys", value)
+		end)
+	y = y - PART_ROW
+	DimWhen(ChoiceRow(column, y, "keyStay", "Hides after",
+		"How long a bar stays after your last key press, or after you let go of a controller's trigger."),
+		keyRows, function()
+			return not ns.settings.keys
+		end, "Show on key press is off, so key presses bring nothing back.")
+	y = y - STAY_ROW
 	SettingRow(column, y, "minimap", "Minimap button",
 		"The button on the minimap: click it for this window, right-click it to turn hiding on or off. /cv does the same.",
 		function()
@@ -706,7 +722,8 @@ function Options.Refresh()
 	end
 	-- Rows that do nothing while another setting is off are grey: the chat's
 	-- while no chat part is captured, "After a fight" while "Show in combat" is
-	-- off, "Hides after" while "Show on mouse-over" is off.
+	-- off, each "Hides after" while its "Show on mouse-over" or "Show on key
+	-- press" is off.
 	for _, row in ipairs(dimRows) do
 		if not row.keepColor then
 			Color(row.text, row.dimWhen() and GREY or WHITE)
@@ -760,9 +777,9 @@ function Options.IsShown()
 	return panel ~= nil and panel:IsShown()
 end
 
--- Every tick box, by its key ("enabled", "combat", "hover", "minimap",
+-- Every tick box, by its key ("enabled", "combat", "hover", "keys", "minimap",
 -- "chatTyping", "chatPlayers", "chatGame", "part:<part>", "group:<group>",
--- "group:all"), the choices of seconds ("combatStay", "hoverStay", "chatStay":
+-- "group:all"), the choices of seconds ("combatStay", "hoverStay", "keyStay", "chatStay":
 -- a dropdown, or on an older client a button), and the buttons, by name (for
 -- tests and diagnosis).
 function Options.Controls()
@@ -770,10 +787,10 @@ function Options.Controls()
 end
 
 -- Each part's row and each group's title row, by key, the chat settings' rows,
--- the "After a fight" row, the "Hides after" row and the chat settings' title
--- (for tests).
+-- the "After a fight" row, the pointer's "Hides after" row, the chat settings'
+-- title and the key press's "Hides after" row (for tests).
 function Options.Rows()
-	return partRows, groupRows, chatRows, combatRows, hoverRows, chatTitle
+	return partRows, groupRows, chatRows, combatRows, hoverRows, chatTitle, keyRows
 end
 
 -- How tall each column's content is and the room the inset has for it, how

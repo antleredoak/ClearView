@@ -7,6 +7,9 @@
 --   2. Edit Mode open: the captured parts show, so they can be arranged.
 --   3. The pointer is on a captured part, or left it within "Hides after"
 --      ("Show on mouse-over" ticked): that part shows (even during a test).
+--      The same for a key press on a captured bar, within its "Hides after"
+--      ("Show on key press" ticked); with a controller, only the group of
+--      buttons in use, and while a trigger is held.
 --   4. You are typing in chat ("While you type" ticked): the captured chat
 --      parts show (you see what you type, even during a test).
 --   5. A test running: the captured parts are hidden.
@@ -16,9 +19,13 @@
 --      combat" ticked: the captured parts show.
 --   8. Otherwise: the captured parts are hidden.
 -- Parts that are not captured are always left to the game. Rule 3 brings back
--- only the part under the pointer, rules 4 and 6 only the Chat group's parts;
--- everything else follows the other rules. What you do yourself (point, type)
--- shows a part even in the test; what merely happens (messages, fights) does not.
+-- only the part under the pointer or pressed, rules 4 and 6 only the Chat
+-- group's parts; everything else follows the other rules. What you do yourself
+-- (point, press, type) shows a part even in the test; what merely happens
+-- (messages, fights) does not.
+--
+-- The controller's bars hide as four groups (Elements.Units: a part, or each
+-- piece of a part made of pieces): all the same, except under rule 3.
 --
 -- Hiding fades out over half a second; coming back takes 0.15 s.
 
@@ -35,8 +42,8 @@ Fader.FADE_IN, Fader.FADE_OUT = FADE_IN, FADE_OUT
 local driver = CreateFrame("Frame")
 driver:Hide()
 
-local current = {} -- [element key] = how much shows now (1 shown, 0 hidden), nil while the game has it
-local wanted = {} -- [element key] = where it is going, nil while the game has it
+local current = {} -- [unit key] = how much shows now (1 shown, 0 hidden), nil while the game has it
+local wanted = {} -- [unit key] = where it is going, nil while the game has it
 local moving = false -- something is on its way
 local sinceLook = 0
 local why = "starting"
@@ -62,6 +69,7 @@ local function Look()
 		target = nil
 		why = "hiding is off"
 		ns.Moments.ForgetPointer()
+		ns.Moments.ForgetKeys()
 	elseif ns.Moments.InEditMode() then
 		target = 1
 		why = "Edit Mode is open: everything shows"
@@ -93,31 +101,47 @@ local function Look()
 		end
 	end
 	local any, anyChat = false, false
-	local pointed -- why a part under the pointer shows although the rest may not
+	local pointed -- why a part under the pointer (or pressed) shows although the rest may not
 	local focus = target ~= nil and ns.Elements.MouseFocus() or nil
-	for _, element in ipairs(ns.Elements.List()) do
-		if ns.db.captured[element.key] then
+	if not s.keys then
+		ns.Moments.ForgetKeys() -- (presses from before it was turned on do not count)
+	elseif target ~= nil then
+		ns.Moments.ReadTriggers(now)
+	end
+	for _, unit in ipairs(ns.Elements.Units()) do
+		local key = unit.key
+		if ns.db.captured[ns.Elements.PartOf(unit).key] then
 			any = true
-			local hold, left
+			local hold, left, pressedHold, pressedLeft
 			if target ~= nil then
-				hold, left = ns.Moments.PointerHold(element, now, focus)
+				hold, left = ns.Moments.PointerHold(unit, now, focus)
+				-- (Asked even under the pointer: a press's time runs on.)
+				pressedHold, pressedLeft = ns.Moments.KeyHold(unit, now)
 			end
-			local isChat = chat ~= nil and element.category.key == "chat"
+			local isChat = chat ~= nil and unit.category.key == "chat"
 			anyChat = anyChat or isChat
-			if hold then
-				wanted[element.key] = 1
+			if hold or pressedHold then
+				wanted[key] = 1
 				if not pointed and target == 0 then
-					pointed = hold == "over" and ("shown under the pointer: " .. element.label)
-						or string.format("shown after the pointer: %s, %d s more", element.label, math.ceil(left))
+					if hold == "over" then
+						pointed = "shown under the pointer: " .. unit.label
+					elseif hold then
+						pointed = string.format("shown after the pointer: %s, %d s more", unit.label, math.ceil(left))
+					elseif pressedHold == "held" then
+						pointed = "shown while a trigger is held: " .. unit.label
+					else
+						pointed = string.format("shown after a key press: %s, %d s more", unit.label, math.ceil(pressedLeft))
+					end
 				end
 			elseif isChat then
-				wanted[element.key] = 1
+				wanted[key] = 1
 			else
-				wanted[element.key] = target
+				wanted[key] = target
 			end
 		else
-			wanted[element.key] = nil
-			ns.Moments.ForgetPointer(element.key)
+			wanted[key] = nil
+			ns.Moments.ForgetPointer(key)
+			ns.Moments.ForgetKeys(key)
 		end
 	end
 	if not any and target ~= nil then
@@ -138,7 +162,7 @@ end
 
 local function Step(elapsed)
 	local still = false
-	for _, element in ipairs(ns.Elements.List()) do
+	for _, element in ipairs(ns.Elements.Units()) do
 		local key = element.key
 		local target = wanted[key]
 		local now = current[key]
@@ -221,6 +245,7 @@ function Fader.Wake()
 	end
 	ns.Safe("scan", ns.Elements.Scan)
 	ns.Safe("chat", ns.Moments.WatchChat)
+	ns.Safe("keys", ns.Moments.WatchKeys)
 	sinceLook = 0
 	-- With hiding off this gives every part back to the game at once.
 	LookAndStep(0)
@@ -247,7 +272,8 @@ function Fader.Why()
 	return why
 end
 
--- How much of a part shows now (1 shown, 0 hidden), or nil while the game has it.
+-- How much of a unit shows now (1 shown, 0 hidden), or nil while the game has it
+-- (a part made of pieces: ask for its pieces, "gamepad:right").
 function Fader.Current(key)
 	return current[key]
 end
@@ -273,7 +299,7 @@ local missed = {} -- [element key] = times running a frame of it read wrong
 local warned = {}
 
 local function Verify()
-	for _, element in ipairs(ns.Elements.List()) do
+	for _, element in ipairs(ns.Elements.Units()) do
 		local key = element.key
 		local now, target = current[key], wanted[key]
 		local wrong
@@ -301,7 +327,7 @@ local function Verify()
 end
 Fader.Verify = Verify
 
--- What /cv debug prints about one part.
+-- What /cv debug prints about one unit (a part, or one of the controller's groups).
 function Fader.Describe(element)
 	local parts = {}
 	for i, frame in ipairs(element.found) do
@@ -321,7 +347,7 @@ function Fader.Describe(element)
 			ns.IsSecret(forbidden) and "hidden" or tostring(forbidden), type(forbidden))
 	end
 	return string.format("%s: %s; now %s, going to %s; %d frame%s found. %s",
-		element.label, ns.db.captured[element.key] and "captured" or "not captured", tostring(current[element.key]),
+		element.label, ns.db.captured[ns.Elements.PartOf(element).key] and "captured" or "not captured", tostring(current[element.key]),
 		tostring(wanted[element.key]), #element.found, #element.found == 1 and "" or "s", table.concat(parts, "; "))
 end
 
@@ -336,6 +362,7 @@ function Fader.Init()
 			rescan = 0
 			ns.Safe("scan", ns.Elements.Scan)
 			ns.Safe("chat", ns.Moments.WatchChat)
+			ns.Safe("keys", ns.Moments.WatchKeys)
 			moving = true
 		end
 		if verify >= VERIFY_EVERY then

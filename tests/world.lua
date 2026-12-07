@@ -362,11 +362,11 @@ end
 
 -- Makes one of the game's frames (with a child that takes the mouse, as their buttons do).
 function M.GameFrame(name, parent)
-	if M.missing[name] then return nil end
+	if name and M.missing[name] then return nil end
 	local frame = rawCreateFrame("Frame", name, parent or UIParent)
 	frame.width, frame.height = 100, 40
-	frame.button = rawCreateFrame("Button", name .. "Child", frame)
-	Refuse(frame, name)
+	frame.button = rawCreateFrame("Button", name and (name .. "Child"), frame)
+	Refuse(frame, name or "an unnamed frame")
 	M.gameFrames[#M.gameFrames + 1] = frame
 	return frame
 end
@@ -455,6 +455,237 @@ function M.UseGamepad(on)
 	end
 end
 
+-- Frames list their children and regions, in the order they were made (the
+-- game's GetChildren and GetRegions). (The children are kept until a frame is
+-- made or moves.)
+M.childCache, M.parentEpoch = setmetatable({}, { __mode = "k" }), 0
+for _, class in ipairs(frameClasses) do
+	class.GetChildren = function(self)
+		local cache = M.childCache[self]
+		if not cache or cache.epoch ~= M.parentEpoch or cache.n ~= #M.frames then
+			local list = {}
+			for _, f in ipairs(M.frames) do
+				if f.parent == self then list[#list + 1] = f end
+			end
+			cache = { epoch = M.parentEpoch, n = #M.frames, list = list }
+			M.childCache[self] = cache
+		end
+		return unpack(cache.list)
+	end
+	local setParent = class.SetParent
+	class.SetParent = function(self, parent)
+		M.parentEpoch = M.parentEpoch + 1
+		return setParent(self, parent)
+	end
+	class.GetRegions = function(self)
+		local list = {}
+		for _, r in ipairs(self.regionList or {}) do
+			if r.parent == self then list[#list + 1] = r end
+		end
+		return unpack(list)
+	end
+	local create = class.CreateTexture
+	class.CreateTexture = function(self, ...)
+		local t = create(self, ...)
+		self.regionList = self.regionList or {}
+		self.regionList[#self.regionList + 1] = t
+		return t
+	end
+end
+
+-- The game moves one of its frames to another parent (the addon may not).
+function M.GameSetParent(frame, parent)
+	frame.parent = parent
+	M.parentEpoch = M.parentEpoch + 1
+end
+
+-- The controller's frame as the game builds it (MainActionBarFrame.xml,
+-- ActionBarTemplates.xml, PageUnit.lua): the page unit holds four anchors, each
+-- with its bar (top: no trigger, left, right, bottom: both triggers); the
+-- target bars are put under the top anchor; the class action buttons and their
+-- prompts, the page tracker and the shoulder buttons' art are the page unit's.
+-- M.pad holds them by name.
+M.pad = {}
+local function PadFrame(name, parent, key, label)
+	local f = M.GameFrame(name, parent)
+	if f and key then rawset(parent, key, f) end
+	M.pad[label or key] = f
+	return f
+end
+local function BuildGamepad()
+	local root = GamepadMainActionBarFrame
+	if not root or M.noPageUnit then
+		if root then M.GameFrame("GamepadMainActionBarFramePageUnit", root) end
+		return
+	end
+	local unit = PadFrame("GamepadMainActionBarFramePageUnit", root, "PageUnit")
+	-- A bar: its d-pad half (Left, buttons 1-4) and its face buttons' half (Right, 5-8).
+	local function Halves(bar)
+		local buttons = {}
+		for _, half in ipairs({ "Left", "Right" }) do
+			local h = rawCreateFrame("Frame", nil, bar)
+			rawset(bar, half, h)
+			for i = 1, 4 do
+				local b = rawCreateFrame("CheckButton", nil, h)
+				rawset(h, "ActionButton" .. i, b)
+				buttons[#buttons + 1] = b
+			end
+		end
+		rawset(bar, "GetActionButtonByIndex", function(self, index) return buttons[index] end)
+	end
+	local bars = {}
+	rawset(unit, "actionBars", bars)
+	for _, side in ipairs({ "Top", "Left", "Right", "Bottom" }) do
+		local anchor = PadFrame(unit.name .. side .. "CenteredAnchor", unit, side .. "CenteredAnchor", side .. "Anchor")
+		local bar = PadFrame(anchor.name .. side .. "Bar", anchor, "Bar", side .. "Bar")
+		Halves(bar)
+		bars[string.lower(side) .. "Bar"] = bar
+	end
+	local top = unit.TopCenteredAnchor
+	Halves(PadFrame(top.name .. "StanceBar", top, "StanceBar", "StanceBar"))
+	for _, kind in ipairs({ "Friendly", "Hostile", "Shortcuts" }) do
+		local bar = PadFrame(unit.name .. kind .. (kind == "Shortcuts" and "ActionBar" or "TargetingActionBar"), unit, kind .. "Bar", kind .. "Bar")
+		Halves(bar)
+		M.GameSetParent(bar, top)
+	end
+	PadFrame(unit.name .. "PageTracker", unit, "PageTracker")
+	PadFrame(unit.name .. "LeftClassAction", unit, "LeftClassAction")
+	PadFrame(unit.name .. "RightClassAction", unit, "RightClassAction")
+	PadFrame(nil, unit, "LeftInputPrompt")
+	PadFrame(nil, unit, "RightInputPrompt")
+	for _, key in ipairs({ "LeftShoulderBackground", "RightShoulderBackground", "LeftShoulderIcon", "RightShoulderIcon" }) do
+		local t = unit:CreateTexture()
+		rawset(unit, key, t)
+		M.pad[key] = t
+	end
+	-- Edit Mode's highlight (EditModeSystemTemplate), on the controller's frame itself.
+	M.pad.Selection = M.GameFrame(nil, root)
+	rawset(unit, "GetActiveBar", function() return M.activeBar end)
+	-- A face or d-pad button: the active bar's button is pressed (the binding's handler).
+	rawset(root, "PressActionButton", function(self, index, button, down)
+		if down then
+			M.padPressed = { bar = M.activeBar, index = index, button = M.activeBar:GetActionButtonByIndex(index) }
+		end
+	end)
+	M.PickActiveBar()
+end
+
+-- The triggers and shoulder buttons (Blizzard_Gamepad HoldBindings.lua, PageUnit.lua):
+-- the game chooses the bar the face buttons press: the right trigger's, the left
+-- trigger's (it wins), the bottom bar for both; a shoulder button (targeting)
+-- puts a target bar in the top bar's place; otherwise the top bar. A bar the
+-- game puts in another's place (M.padOverride[side] = the stance bar) is chosen instead.
+M.triggers, M.shoulders, M.padOverride = { left = false, right = false }, { left = false, right = false }, {}
+function M.PickActiveBar()
+	local p = M.pad
+	local function Bar(side) return M.padOverride[side] or p[side .. "Bar"] end
+	local bar
+	if M.triggers.left and M.triggers.right then bar = Bar("Bottom")
+	elseif M.triggers.left then bar = Bar("Left")
+	elseif M.triggers.right then bar = Bar("Right")
+	elseif M.shoulders.left then bar = p.FriendlyBar
+	elseif M.shoulders.right then bar = p.HostileBar
+	else bar = Bar("Top") end
+	M.activeBar = bar
+end
+GamepadMode = {}
+function GamepadMode.OnCrossBarModifierChanged(inMod, down)
+	M.triggers[inMod] = down and true or false
+	M.PickActiveBar()
+end
+function GamepadMode.OnLeftTargetModifierChanged(down)
+	M.shoulders.left = down and true or false
+	M.PickActiveBar()
+end
+function GamepadMode.OnRightTargetModifierChanged(down)
+	M.shoulders.right = down and true or false
+	M.PickActiveBar()
+end
+function GamepadMode.IsLeftModifierDown() return M.triggers.left end
+function GamepadMode.IsRightModifierDown() return M.triggers.right end
+function GamepadMode.IsTargetingModifierDown(flag) return M.shoulders.left or M.shoulders.right end
+
+-- The player holds or lets go of a trigger ("left", "right") or a shoulder button.
+function M.HoldTrigger(side, down)
+	GamepadMode.OnCrossBarModifierChanged(side, down)
+end
+function M.HoldShoulder(side, down)
+	if side == "left" then GamepadMode.OnLeftTargetModifierChanged(down) else GamepadMode.OnRightTargetModifierChanged(down) end
+end
+-- A face or d-pad button, down and up (GAMEPADACTIONBUTTON1-8).
+function M.PadButton(index)
+	GamepadMainActionBarFrame:PressActionButton(index, "LeftButton", true)
+	GamepadMainActionBarFrame:PressActionButton(index, "LeftButton", false)
+end
+-- The game moves a stance bar into a group's place (GamepadOverrideBarMixin).
+function M.PadOverride(side, on)
+	local bar = M.pad.StanceBar
+	M.padOverride[side] = on and bar or nil
+	M.GameSetParent(bar, on and M.pad[side .. "Anchor"] or M.pad.TopAnchor)
+	M.PickActiveBar()
+end
+-- A class action flyout opens: the game moves the button into it (FlyoutRadial.lua).
+function M.OpenClassFlyout(side, open)
+	local button = M.pad[side .. "ClassAction"]
+	if open then
+		M.flyout = M.flyout or M.GameFrame("GamepadClassFlyoutStandIn", UIParent)
+		M.GameSetParent(button, M.flyout)
+	else
+		M.GameSetParent(button, GamepadMainActionBarFrame.PageUnit)
+	end
+end
+
+-- The keyboard's action bar keys (Bindings_Camelot.xml), and the functions they run.
+local MULTI_BARS = { "MultiBarBottomLeft", "MultiBarBottomRight", "MultiBarRight", "MultiBarLeft", "MultiBar5", "MultiBar6", "MultiBar7" }
+M.keyPressed = {}
+local function Pushed(button)
+	M.keyPressed[#M.keyPressed + 1] = button
+end
+local function ButtonForID(id)
+	if M.override then return M.overrideButtons and M.overrideButtons[id] end
+	return M.actionButtons and M.actionButtons[id]
+end
+GetActionButtonForID = ButtonForID
+function ActionButtonDown(id) local b = ButtonForID(id); if b then Pushed(b) end end
+function ActionButtonUp(id) end
+function MultiActionButtonDown(barName, id) local bar = _G[barName]; if bar then Pushed(bar.button) end end
+function MultiActionButtonUp(barName, id) end
+local function BuildBindings()
+	-- Action Bar 1's buttons sit in containers on MainActionBar (ActionBar.lua); a
+	-- vehicle's bar has 6 of its own.
+	M.actionButtons, M.overrideButtons = {}, {}
+	if MainActionBar then
+		for i = 1, 12 do
+			local container = M.GameFrame("MainActionBarButtonContainer" .. i, MainActionBar)
+			M.actionButtons[i] = M.GameFrame("ActionButton" .. i, container)
+		end
+	end
+	local override = M.GameFrame("OverrideActionBar", UIParent)
+	for i = 1, 6 do M.overrideButtons[i] = M.GameFrame("OverrideActionBarButton" .. i, override) end
+	if PetActionBar then
+		rawset(PetActionBar, "PetActionButtonDown", function(self, id) Pushed(self.button) end)
+	end
+	if StanceBar then
+		rawset(StanceBar, "Select", function(self, id) Pushed(self.button) end)
+	end
+end
+-- A key bound to an action bar button, pressed and let go.
+function M.PressKey(command)
+	local n = tonumber(string.match(command, "^ACTIONBUTTON(%d+)$") or "")
+	if n then ActionButtonDown(n); ActionButtonUp(n) return end
+	local bar, b = string.match(command, "^MULTIACTIONBAR(%d)BUTTON(%d+)$")
+	if bar then
+		MultiActionButtonDown(MULTI_BARS[tonumber(bar)], tonumber(b))
+		MultiActionButtonUp(MULTI_BARS[tonumber(bar)], tonumber(b))
+		return
+	end
+	n = tonumber(string.match(command, "^BONUSACTIONBUTTON(%d+)$") or "")
+	if n then PetActionBar:PetActionButtonDown(n) return end
+	n = tonumber(string.match(command, "^SHAPESHIFTBUTTON(%d+)$") or "")
+	if n then StanceBar:Select(n) return end
+	error("PressKey: no such key command " .. command)
+end
+
 -- Builds the game's screen (called by the scenarios' Boot, after any M.missing).
 function M.BuildScreen()
 	for _, name in ipairs(M.GAME_FRAME_NAMES) do
@@ -464,9 +695,8 @@ function M.BuildScreen()
 		DamageMeter.ownRectOnly = true
 		M.GameFrame("DamageMeterSessionWindow1", DamageMeter)
 	end
-	if GamepadMainActionBarFrame then
-		M.GameFrame("GamepadMainActionBarFramePageUnit", GamepadMainActionBarFrame)
-	end
+	BuildGamepad()
+	BuildBindings()
 	M.StatusBars(M.statusBars[1], M.statusBars[2])
 	M.UseGamepad(M.gamepad)
 	for _, name in ipairs(M.chatFrames) do
