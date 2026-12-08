@@ -241,6 +241,9 @@ end)
 --              stays after the pointer leaves; HOVER_STAY_CHOICES),
 --              keys (a bar shows when a key bound to it is pressed), keyStay
 --              (seconds it stays after; KEY_STAY_CHOICES),
+--              hits (the Player frame or Pet Frame shows when you or your pet
+--              is hit or healed out of combat), hitStay (seconds it stays
+--              after; HIT_STAY_CHOICES),
 --              chatTyping, chatPlayers, chatGame (a captured chat comes back
 --              while you type, for players' messages, for the game's own),
 --              chatStay (seconds it stays after; STAY_CHOICES)
@@ -259,6 +262,8 @@ ns.DEFAULTS = {
 	hoverStay = 2, -- ... and this many seconds after the pointer leaves it
 	keys = true, -- a captured bar shows when you press a key bound to it (a controller: the group in use)
 	keyStay = 3, -- ... and this many seconds after the last press (or after you let go of a trigger)
+	hits = true, -- out of combat, the Player frame shows when you are hit or healed, the Pet Frame for your pet
+	hitStay = 5, -- ... and this many seconds after the last hit or heal
 	chatTyping = true, -- a captured chat shows while you type
 	chatPlayers = true, -- ... and for a while after a player's message
 	chatGame = true, -- ... and after the game's own (system, loot, other addons)
@@ -272,8 +277,12 @@ ns.HOVER_STAY_CHOICES = { 0, 1, 2, 3, 5, 10 } -- a part, after the pointer leave
 -- A bar, after the last key press (no "at once": a key press is over before
 -- the bar could show).
 ns.KEY_STAY_CHOICES = { 1, 2, 3, 5, 10 }
+-- The Player frame or Pet Frame, after the last hit or heal (no "at once"
+-- either; heals over time tick every few seconds, so 5 by default keeps the
+-- frame up between ticks rather than blinking).
+ns.HIT_STAY_CHOICES = { 2, 3, 5, 10, 20 }
 ns.CHOICES = { chatStay = ns.STAY_CHOICES, combatStay = ns.COMBAT_STAY_CHOICES, hoverStay = ns.HOVER_STAY_CHOICES,
-	keyStay = ns.KEY_STAY_CHOICES }
+	keyStay = ns.KEY_STAY_CHOICES, hitStay = ns.HIT_STAY_CHOICES }
 
 -- Whether a value is one of a setting's choices.
 function ns.IsChoice(key, value)
@@ -300,7 +309,7 @@ local KNOWN = { settings = true, captured = true, minimap = true, window = true,
 
 -- The settings window's size: the default, and the smallest and largest it may be
 -- dragged to (the smallest still fits everything).
-ns.WINDOW = { width = 780, height = 600, minWidth = 710, minHeight = 580, maxWidth = 1600, maxHeight = 1100 }
+ns.WINDOW = { width = 780, height = 650, minWidth = 710, minHeight = 630, maxWidth = 1600, maxHeight = 1100 }
 
 -- A number that is not NaN or infinite.
 local function Finite(value)
@@ -409,7 +418,7 @@ local function Changed()
 end
 ns.Changed = Changed
 
--- Sets a yes / no setting ("enabled", "combat", "hover", "keys", "chatTyping", "chatPlayers", "chatGame").
+-- Sets a yes / no setting ("enabled", "combat", "hover", "keys", "hits", "chatTyping", "chatPlayers", "chatGame").
 function ns.SetFlag(key, value)
 	if type(ns.DEFAULTS[key]) ~= "boolean" then
 		return false
@@ -419,7 +428,7 @@ function ns.SetFlag(key, value)
 	return true
 end
 
--- Sets a setting with a few choices ("chatStay", "combatStay", "hoverStay", "keyStay") to one of them.
+-- Sets a setting with a few choices ("chatStay", "combatStay", "hoverStay", "keyStay", "hitStay") to one of them.
 function ns.SetChoice(key, value)
 	if not ns.IsChoice(key, value) then
 		return false
@@ -447,6 +456,11 @@ end
 -- How long a bar stays after the last key press: one of KEY_STAY_CHOICES.
 function ns.SetKeyStay(seconds)
 	return ns.SetChoice("keyStay", seconds)
+end
+
+-- How long the Player frame or Pet Frame stays after the last hit or heal: one of HIT_STAY_CHOICES.
+function ns.SetHitStay(seconds)
+	return ns.SetChoice("hitStay", seconds)
 end
 
 -- Hiding on or off (the minimap button's right-click).
@@ -733,6 +747,8 @@ local function PrintHelp()
 		.. " - how long after it leaves")
 	print("  " .. Y("/cv keys on") .. ", " .. Y("off") .. " - a captured bar shows when you press a key bound to it; " .. Y("/cv keys stay <seconds>")
 		.. " - how long after")
+	print("  " .. Y("/cv hits on") .. ", " .. Y("off") .. " - out of combat, the Player frame shows when you are hit or healed, the Pet Frame for your pet; "
+		.. Y("/cv hits stay <seconds>") .. " - how long after")
 	print("  " .. Y("/cv chat") .. " - when a captured chat comes back: " .. Y("typing") .. ", " .. Y("players") .. ", " .. Y("game")
 		.. " " .. Y("on") .. " or " .. Y("off") .. ", " .. Y("stay <seconds>"))
 	print("  " .. Y("/cv minimap on") .. ", " .. Y("off") .. ", " .. Y("/cv status") .. ", " .. Y("/cv reset") .. ", " .. Y("/cv debug") .. " (what to send when something is wrong)")
@@ -845,6 +861,12 @@ local function KeyLine()
 	return "Shown on key press: " .. OnOff(s.keys) .. "; hidden again " .. ns.StayLabel(s.keyStay) .. " after the last press."
 end
 
+-- How the Player frame and Pet Frame show for a hit or heal, in one line.
+local function HitLine()
+	local s = ns.settings
+	return "Shown on hit or heal: " .. OnOff(s.hits) .. "; hidden again " .. ns.StayLabel(s.hitStay) .. " after the last one."
+end
+
 -- How a captured chat comes back, in one line.
 local function ChatLine()
 	local s = ns.settings
@@ -859,6 +881,7 @@ local function PrintStatus()
 		ns.settings.combatStay > 0 and ("after " .. ns.StayLabel(ns.settings.combatStay)) or "at once"))
 	print("  " .. HoverLine())
 	print("  " .. KeyLine())
+	print("  " .. HitLine())
 	print("  " .. ChatLine())
 end
 
@@ -903,6 +926,31 @@ local function HandleKeys(rest)
 	end
 	ns.SetFlag("keys", onoff)
 	ns.Print("a captured bar shows when you press a key bound to it: " .. OnOff(onoff) .. ".")
+end
+
+-- /cv hits: on, off, or how long the Player frame or Pet Frame stays after the last hit or heal.
+local function HandleHits(rest)
+	local word, value = string.match(string.lower(rest or ""), "^(%S*)%s*(.-)$")
+	if word == "stay" or word == "after" or word == "time" then
+		local seconds = tonumber(value)
+		if not ns.SetHitStay(seconds) then
+			ns.Print("say how many seconds: " .. Y("/cv hits stay 5") .. " (2, 3, 5, 10 or 20).")
+			return
+		end
+		ns.Print("the Player frame or Pet Frame stays " .. ns.StayLabel(seconds) .. " after the last hit or heal.")
+		return
+	end
+	local onoff = ReadOnOff(word)
+	if onoff == nil then
+		ns.Print(HitLine() .. " Use " .. Y("/cv hits on") .. " or " .. Y("off") .. "; " .. Y("/cv hits stay 5") .. " sets how long it stays.")
+		return
+	end
+	ns.SetFlag("hits", onoff)
+	local note = ""
+	if onoff and not ns.db.captured.player and not ns.db.captured.pet then
+		note = " (" .. Y("/cv add player") .. " or " .. Y("/cv add pet") .. " captures the frames it shows.)"
+	end
+	ns.Print("out of combat, the Player frame and Pet Frame show when hit or healed: " .. OnOff(onoff) .. "." .. note)
 end
 
 -- /cv chat: which of the chat settings, by the words a player might use.
@@ -963,6 +1011,8 @@ local function PrintDebug()
 	print("  Pointer: " .. Echo(ns.Moments.HoverInfo()) .. ". " .. HoverLine())
 	local pressedLately, hooks, hookable = ns.Moments.KeyInfo()
 	print(string.format("  Keys: %s; %d of %d of the game's key functions watched. %s", Echo(pressedLately), hooks, hookable, KeyLine()))
+	local hitsLately, hitsSeen = ns.Moments.HitInfo()
+	print(string.format("  Hits: %s; %d seen for you or your pet since login. %s", Echo(hitsLately), hitsSeen, HitLine()))
 	local found, total, missing = 0, 0, {}
 	for _, element in ipairs(ns.Elements.List()) do
 		total = total + 1
@@ -1058,6 +1108,8 @@ local function HandleSlash(msg)
 		HandleHover(rest)
 	elseif command == "keys" or command == "key" or command == "press" then
 		HandleKeys(rest)
+	elseif command == "hits" or command == "hit" or command == "heal" or command == "heals" then
+		HandleHits(rest)
 	elseif command == "minimap" then
 		local onoff = ReadOnOff(rest)
 		if onoff == nil then

@@ -19,7 +19,7 @@ Used by name while the game runs; none of it is shipped with the addon. All of i
 No code was copied from these. They were read for facts about the client.
 
 - [ForeverAPI](https://github.com/zmarotrix/ForeverAPI) by Maro (MIT): which functions, events and widget methods WoW Forever has, which return secret values, which are restricted in combat, and a dump of the frames the game has at login.
-- Blizzard's interface code, as published in [wow-ui-source](https://github.com/Gethe/wow-ui-source) (branch `forever`): the names of the frames ClearView can hide, the templates and atlases above, Edit Mode's callbacks, how chat lines and the chat box reach the chat windows, which of the game's functions its action bar keys and the controller's buttons and triggers run, and how the controller's bars are grouped.
+- Blizzard's interface code, as published in [wow-ui-source](https://github.com/Gethe/wow-ui-source) (branch `forever`): the names of the frames ClearView can hide, the templates and atlases above, Edit Mode's callbacks, how chat lines and the chat box reach the chat windows, which of the game's functions its action bar keys and the controller's buttons and triggers run, how the controller's bars are grouped, and which events the Player and Pet frames use for the numbers on their portraits (`UNIT_COMBAT`, and its kinds in `CombatFeedback.lua`).
 
 ## Test tools
 

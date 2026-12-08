@@ -12,7 +12,8 @@
 --                    named in grey
 --   Settings         "Show in combat" and how long they stay "After a fight",
 --                    "Show on mouse-over" and when it "Hides after", "Show on
---                    key press" and when it "Hides after", "Minimap
+--                    key press" and when it "Hides after", "Show on hit or
+--                    heal" and when it "Hides after", "Minimap
 --                    button"; under them, when a captured chat comes
 --                    back: while you type, for player messages, for game
 --                    messages, and how long it stays
@@ -63,6 +64,7 @@ local chatRows = {} -- the rows of the chat settings (grey while the chat is not
 local combatRows = {} -- the "After a fight" row (grey while "Show in combat" is off)
 local hoverRows = {} -- the "Hides after" row (grey while "Show on mouse-over" is off)
 local keyRows = {} -- the key press's "Hides after" row (grey while "Show on key press" is off)
+local hitRows = {} -- "Show on hit or heal" and its "Hides after" (grey while neither Player nor Pet Frame is captured; the second also while it is off)
 local dimRows = {} -- rows that do nothing while another setting is off: row.dimWhen(), row.dimNote
 local chatTitle -- the "Hidden chat comes back" title (stays gold)
 local columnsUsed = {} -- [column] = pixels used from the inset's top
@@ -318,6 +320,12 @@ local function ChatNotCaptured()
 end
 local CHAT_NOTE = "The chat is not captured now, so it never hides: tick Chat windows to hide it."
 
+-- Whether neither frame a hit or heal brings back is captured.
+local function HitFramesNotCaptured()
+	return not ns.db.captured.player and not ns.db.captured.pet
+end
+local HIT_FRAMES_NOTE = "Neither Player nor Pet Frame is captured (under Unit Frames), so a hit or heal brings nothing back."
+
 -- A row with a label and a choice of seconds on its right.
 local function ChoiceRow(column, y, key, text, tooltip)
 	local row = NewRow(column, y, STAY_ROW, 14, text, tooltip, "GameFontHighlight", STAY_WIDTH + 4)
@@ -415,6 +423,25 @@ local function BuildList()
 			return not ns.settings.keys
 		end, "Show on key press is off, so key presses bring nothing back.")
 	y = y - STAY_ROW
+	DimWhen(SettingRow(column, y, "hits", "Show on hit or heal",
+		"Out of combat, the Player frame shows when you are hit, healed, or given mana (or rage, energy) by something, and the Pet Frame when your pet is. It hides again a moment after the last one.\n\nHealth and mana that come back on their own do not count. Only those two frames, and only while they are captured; in combat, Show in combat decides.",
+		function()
+			return ns.settings.hits
+		end, function(value)
+			ns.SetFlag("hits", value)
+		end), hitRows, HitFramesNotCaptured, HIT_FRAMES_NOTE)
+	y = y - PART_ROW
+	DimWhen(ChoiceRow(column, y, "hitStay", "Hides after",
+		"How long the Player frame or Pet Frame stays after the last hit or heal. Heals over time tick every few seconds: with 2 s the frame can blink between ticks."),
+		hitRows, function()
+			return not ns.settings.hits or HitFramesNotCaptured()
+		end, function()
+			if not ns.settings.hits then
+				return "Show on hit or heal is off, so hits and heals bring nothing back."
+			end
+			return HIT_FRAMES_NOTE
+		end)
+	y = y - STAY_ROW
 	SettingRow(column, y, "minimap", "Minimap button",
 		"The button on the minimap: click it for this window, right-click it to turn hiding on or off. /cv does the same.",
 		function()
@@ -473,7 +500,11 @@ local function SetHovered(row)
 			GameTooltip:AddLine("The game has not put it on screen right now.", 0.6, 0.6, 0.6, true)
 		end
 		if row.dimWhen and row.dimWhen() then
-			GameTooltip:AddLine(row.dimNote, 0.6, 0.6, 0.6, true)
+			local note = row.dimNote
+			if type(note) == "function" then
+				note = note()
+			end
+			GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true)
 		end
 		GameTooltip:Show()
 	end
@@ -722,8 +753,9 @@ function Options.Refresh()
 	end
 	-- Rows that do nothing while another setting is off are grey: the chat's
 	-- while no chat part is captured, "After a fight" while "Show in combat" is
-	-- off, each "Hides after" while its "Show on mouse-over" or "Show on key
-	-- press" is off.
+	-- off, each "Hides after" while its "Show on mouse-over", "Show on key
+	-- press" or "Show on hit or heal" is off, and the hits' rows while neither
+	-- Player nor Pet Frame is captured.
 	for _, row in ipairs(dimRows) do
 		if not row.keepColor then
 			Color(row.text, row.dimWhen() and GREY or WHITE)
@@ -777,9 +809,9 @@ function Options.IsShown()
 	return panel ~= nil and panel:IsShown()
 end
 
--- Every tick box, by its key ("enabled", "combat", "hover", "keys", "minimap",
+-- Every tick box, by its key ("enabled", "combat", "hover", "keys", "hits", "minimap",
 -- "chatTyping", "chatPlayers", "chatGame", "part:<part>", "group:<group>",
--- "group:all"), the choices of seconds ("combatStay", "hoverStay", "keyStay", "chatStay":
+-- "group:all"), the choices of seconds ("combatStay", "hoverStay", "keyStay", "hitStay", "chatStay":
 -- a dropdown, or on an older client a button), and the buttons, by name (for
 -- tests and diagnosis).
 function Options.Controls()
@@ -788,9 +820,10 @@ end
 
 -- Each part's row and each group's title row, by key, the chat settings' rows,
 -- the "After a fight" row, the pointer's "Hides after" row, the chat settings'
--- title and the key press's "Hides after" row (for tests).
+-- title, the key press's "Hides after" row, and "Show on hit or heal" with its
+-- "Hides after" (for tests).
 function Options.Rows()
-	return partRows, groupRows, chatRows, combatRows, hoverRows, chatTitle, keyRows
+	return partRows, groupRows, chatRows, combatRows, hoverRows, chatTitle, keyRows, hitRows
 end
 
 -- How tall each column's content is and the room the inset has for it, how

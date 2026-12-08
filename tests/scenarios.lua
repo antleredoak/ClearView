@@ -1095,7 +1095,7 @@ Scenario("window: bigger by default; the corner grip resizes it, within limits",
 	Window(ns)
 	local w, h = Size()
 	eq(w, 780, "780 wide")
-	eq(h, 600, "600 tall")
+	eq(h, 650, "650 tall (1.3.0: room for Show on hit or heal)")
 	local grip = Grip(ns)
 	ok(grip ~= nil, "a grip")
 	eq(grip.normal, "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up", "the game's grip")
@@ -1106,7 +1106,7 @@ Scenario("window: bigger by default; the corner grip resizes it, within limits",
 	ok(grip:GetFrameLevel() > ClearViewOptions:GetFrameLevel(), "above the window")
 	ok(ClearViewOptions:IsResizable(), "resizable")
 	local minW, minH, maxW, maxH = ClearViewOptions:GetResizeBounds()
-	ok(minW == 710 and minH == 580 and maxW == 1600 and maxH == 1100, "limits: 710 x 580 to 1600 x 1100")
+	ok(minW == 710 and minH == 630 and maxW == 1600 and maxH == 1100, "limits: 710 x 630 to 1600 x 1100")
 	grip.scripts.OnEnter(grip)
 	ok(string.find(Tooltip(), "bigger or smaller", 1, true) ~= nil, "its tooltip says what it does")
 	grip.scripts.OnLeave(grip)
@@ -1131,7 +1131,7 @@ Scenario("window: bigger by default; the corner grip resizes it, within limits",
 	ok(combatRows[1].text:GetWidth() > 100, "After a fight has more room")
 	M.DragResize(ClearViewOptions, grip, 100, 100)
 	w, h = Size()
-	ok(w == 710 and h == 580, "never smaller than 710 x 580")
+	ok(w == 710 and h == 630, "never smaller than 710 x 630")
 	M.DragResize(ClearViewOptions, grip, 4000, 4000)
 	w, h = Size()
 	ok(w == 1600 and h == 1100, "never bigger than 1600 x 1100")
@@ -1150,7 +1150,7 @@ Scenario("window: its size is kept across a reload; reset gives the default back
 	LayoutFits(ns, "reloaded")
 	Slash("reset")
 	w, h = Size()
-	ok(w == 780 and h == 600, "reset: 780 x 600")
+	ok(w == 780 and h == 650, "reset: 780 x 650")
 	eq(next(ClearViewDB.window), nil, "nothing saved")
 	LayoutFits(ns, "after reset")
 	-- Reset before the window was ever opened: nothing to resize, no error.
@@ -1159,7 +1159,7 @@ Scenario("window: its size is kept across a reload; reset gives the default back
 	eq(next(ClearViewDB.window), nil, "nothing saved")
 	Window(ns)
 	w, h = Size()
-	ok(w == 780 and h == 600, "opens at the default")
+	ok(w == 780 and h == 650, "opens at the default")
 end)
 
 Scenario("window: a size kept from a bigger screen is made to fit this one", function()
@@ -1173,7 +1173,7 @@ Scenario("window: a size kept from a bigger screen is made to fit this one", fun
 		before = function() M.screenW, M.screenH = 800, 500 end })
 	Window(ns)
 	w, h = Size()
-	ok(w == 780 and h == 580, string.format("never below the smallest, even on a tiny screen: %d x %d", w, h))
+	ok(w == 780 and h == 630, string.format("never below the smallest, even on a tiny screen: %d x %d", w, h))
 end)
 
 Scenario("window: a client without resize limits still opens and resizes", function()
@@ -1207,7 +1207,7 @@ Scenario("saved data: the window's size is repaired", function()
 	eq(ns.SetWindowSize(M.Secret(900), 700), false, "a secret value too")
 	eq(next(ClearViewDB.window), nil, "still nothing saved")
 	eq(ns.SetWindowSize(5000, 100), true, "a size out of the limits")
-	ok(ClearViewDB.window.width == 1600 and ClearViewDB.window.height == 580, "is saved within them")
+	ok(ClearViewDB.window.width == 1600 and ClearViewDB.window.height == 630, "is saved within them")
 	ns.db.window = {}
 	Window(ns)
 	eq(#ClearViewDB.errors, 0, "no error")
@@ -3194,6 +3194,383 @@ Scenario("saved data: Show on key press and its seconds are repaired", function(
 end)
 
 -- ---------------------------------------------------------------------------
+-- Hits and heals (1.3.0)
+-- ---------------------------------------------------------------------------
+-- The user (2026-12-08): "we'd like things to pop-back up from being hidden if
+-- something is adjusting a stat such as health or mana for example. like if
+-- you're out of combat but got regened by a healer or damaged by something but
+-- not in combat things should pop back up as if they were hovered over." Then,
+-- of "just the frame that shows the change" or "everything you've captured":
+-- "yeah lets go with that first one".
+
+local UNIT_FRAMES = { "PlayerFrame", "PetFrame" }
+-- Only this unit frame shows (nil: neither); the action bars stay hidden.
+local function OnlyFrame(name, msg)
+	for _, other in ipairs(UNIT_FRAMES) do
+		if other == name then
+			ok(Full(other), msg .. ": " .. other .. " shows, alpha " .. tostring(A(other)))
+		else
+			ok(Faded(other), msg .. ": " .. other .. " stays hidden, alpha " .. tostring(A(other)))
+		end
+	end
+	AllBars(Faded, msg .. ": the bars stay hidden")
+end
+local function BootHits(opts)
+	local ns = Boot(opts)
+	Slash("add player")
+	Slash("add pet")
+	Wait(1)
+	return ns
+end
+
+Scenario("hits: a hit or heal out of combat shows the Player frame alone, until 5 s after the last one", function()
+	local ns = BootHits()
+	eq(ns.settings.hits, true, "on by default")
+	eq(ns.settings.hitStay, 5, "5 s by default")
+	OnlyFrame(nil, "at rest")
+	M.Hit("player", "WOUND")
+	M.Frame(0.05)
+	ok(A("PlayerFrame") > 0, "on its way the next frame")
+	Wait(0.3)
+	OnlyFrame("PlayerFrame", "hit")
+	ok(string.find(ns.Fader.Why(), "shown after a hit or heal: Player, 5 s more", 1, true) ~= nil, "why: " .. ns.Fader.Why())
+	Wait(4.2)
+	ok(Full("PlayerFrame"), "4.5 s after: still shown")
+	M.Hit("player", "HEAL", { flags = "CRITICAL" })
+	Wait(4.5)
+	ok(Full("PlayerFrame"), "healed: 5 s from the heal")
+	Wait(1.2)
+	ok(Faded("PlayerFrame"), "5 s after the last one: hidden")
+	eq(ns.Fader.Why(), "hidden", "why")
+	M.Hit("player", "ENERGIZE")
+	Wait(0.3)
+	OnlyFrame("PlayerFrame", "given mana")
+	Wait(5.5)
+	OnlyFrame(nil, "and hidden again")
+	M.Hit("pet", "WOUND")
+	Wait(0.3)
+	OnlyFrame("PetFrame", "the pet hit")
+	ok(string.find(ns.Fader.Why(), "shown after a hit or heal: Pet Frame", 1, true) ~= nil, "why: " .. ns.Fader.Why())
+	Wait(5.5)
+	M.Hit("vehicle", "WOUND")
+	Wait(0.3)
+	OnlyFrame("PlayerFrame", "the vehicle you drive (the Player frame shows it)")
+	Wait(5.5)
+	M.Hit("player", "WOUND", { flags = "ABSORB", amount = 0 })
+	Wait(0.3)
+	ok(Full("PlayerFrame"), "a hit fully absorbed counts too (its amount is secret)")
+	Wait(5.5)
+	Slash("hits stay 2")
+	M.Hit("player", "HEAL")
+	Wait(1.8)
+	ok(Full("PlayerFrame"), "2 s: shown")
+	Wait(0.9)
+	ok(Faded("PlayerFrame"), "2 s after (and the fade): hidden")
+	Slash("hits stay 20")
+	M.Hit("pet", "HEAL")
+	Wait(18)
+	ok(Full("PetFrame"), "20 s: shown 18 s after")
+end)
+
+Scenario("hits: a heal over time keeps the frame up between its ticks", function()
+	local ns = BootHits()
+	local lowest = 1
+	for tick = 1, 5 do
+		M.Hit("player", "HEAL")
+		for i = 1, 30 do
+			M.Frame(0.1)
+			if tick > 1 or i > 10 then lowest = math.min(lowest, A("PlayerFrame")) end
+		end
+	end
+	ok(lowest > 0.99 or ns.Fader.Current("player") == nil, "ticks every 3 s: never dims after the first, lowest " .. lowest)
+	Wait(5.5)
+	ok(Faded("PlayerFrame"), "the heal over: hidden")
+end)
+
+Scenario("hits: misses, other units, health and mana that come back on their own: nothing", function()
+	local ns = BootHits()
+	for _, kind in ipairs({ "MISS", "DODGE", "PARRY", "BLOCK", "RESIST", "IMMUNE", "EVADE", "DEFLECT", "REFLECT", "ABSORB", "INTERRUPT" }) do
+		M.Hit("player", kind)
+		M.Hit("pet", kind)
+	end
+	for _, unit in ipairs({ "target", "focus", "party1", "raid3", "nameplate4", "partypet1", "PLAYER" }) do
+		M.Hit(unit, "WOUND")
+		M.Hit(unit, "HEAL")
+	end
+	-- Regeneration: the bars change, the game says only whose.
+	for _ = 1, 5 do
+		M.Fire("UNIT_HEALTH", "player")
+		M.Fire("UNIT_POWER_UPDATE", "player", "MANA")
+		M.Fire("UNIT_POWER_FREQUENT", "pet", "FOCUS")
+		M.Fire("UNIT_HEAL_PREDICTION", "player")
+		Wait(0.2)
+	end
+	-- Odd payloads: secret words, missing ones, numbers.
+	M.Hit("player", "WOUND", { secretUnit = true })
+	M.Hit("player", "HEAL", { secretKind = true })
+	M.Fire("UNIT_COMBAT")
+	M.Fire("UNIT_COMBAT", "player")
+	M.Fire("UNIT_COMBAT", 1, 2, 3, 4, 5)
+	M.Fire("UNIT_COMBAT", {}, "WOUND")
+	Wait(0.5)
+	OnlyFrame(nil, "nothing that counts")
+	eq(ns.Fader.Why(), "hidden", "why")
+	local _, seen = ns.Moments.HitInfo()
+	eq(seen, 24, "counted for /cv debug: the 24 on you or your pet (misses, odd words), nothing else")
+end)
+
+Scenario("hits: in combat they bring nothing back, and a fight forgets those before it", function()
+	local ns = BootHits()
+	Slash("combat off")
+	M.EnterCombat()
+	Wait(0.7)
+	OnlyFrame(nil, "in combat, Show in combat off")
+	M.Hit("player", "WOUND")
+	M.Hit("pet", "HEAL")
+	Wait(0.5)
+	OnlyFrame(nil, "a hit in combat")
+	M.LeaveCombat()
+	Wait(0.7)
+	OnlyFrame(nil, "the fight over: the hits in it do not count")
+	M.EnterCombat()
+	Wait(0.3)
+	M.Hit("player", "HEAL")
+	M.LeaveCombat()
+	Wait(0.5)
+	ok(Faded("PlayerFrame"), "a heal in the very last moment of a fight does not count either")
+	M.Hit("player", "HEAL")
+	Wait(0.5)
+	ok(Full("PlayerFrame"), "a heal after it: shown")
+	M.EnterCombat()
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "a fight starts: hidden (Show in combat off)")
+	M.LeaveCombat()
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "and over within 5 s of the heal: the heal before it is forgotten")
+	Slash("combat on")
+	M.EnterCombat()
+	M.Hit("pet", "WOUND")
+	Wait(0.7)
+	ok(Full("PlayerFrame") and Full("PetFrame"), "Show in combat on: everything shows in combat")
+	M.LeaveCombat()
+	Wait(0.7)
+	OnlyFrame(nil, "after it (no After a fight): hidden, the hit in the fight forgotten")
+	Slash("combat stay 5")
+	M.EnterCombat()
+	M.LeaveCombat()
+	Wait(2)
+	M.Hit("player", "WOUND")
+	Wait(0.5)
+	ok(Full("PlayerFrame"), "After a fight: shown")
+	Wait(3.5)
+	ok(Full("PlayerFrame") and Faded("PetFrame"), "the fight's time over: the hit's time holds the Player frame alone: "
+		.. tostring(A("PlayerFrame")) .. ", " .. tostring(A("PetFrame")))
+end)
+
+Scenario("hits: not captured, hiding off, Show on hit or heal off, the test: nothing, and not kept for later", function()
+	local ns = Boot()
+	Wait(1)
+	eq(ns.Fader.Current("player"), nil, "not captured by default: the game's")
+	M.Hit("player", "WOUND")
+	Slash("add player")
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "captured just after a hit: the hit before does not count")
+	Slash("remove player")
+	M.Hit("player", "WOUND")
+	Slash("add player")
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "a hit while it was let go does not count")
+	M.Hit("player", "WOUND")
+	Wait(0.3)
+	ok(Full("PlayerFrame"), "a hit: shown")
+	Slash("remove player")
+	Slash("add player")
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "let go and captured again at once: hidden, the hit forgotten")
+	M.Hit("player", "WOUND")
+	Slash("off")
+	Slash("on")
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "hiding off and on again at once: the hit forgotten")
+	Slash("off")
+	M.Hit("player", "HEAL")
+	Wait(0.5)
+	eq(ns.Fader.Current("player"), nil, "hiding off: the game's")
+	Slash("on")
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "a heal while hiding was off does not count once it is on")
+	Slash("hits off")
+	eq(ns.settings.hits, false, "turned off")
+	M.Hit("player", "WOUND")
+	Wait(0.5)
+	ok(Faded("PlayerFrame"), "off: a hit shows nothing")
+	M.Hit("player", "WOUND")
+	Slash("hits on")
+	Wait(0.5)
+	ok(Faded("PlayerFrame"), "a hit while it was off, turned on at once: does not count")
+	Slash("hits off")
+	Slash("hits on")
+	Wait(0.5)
+	ok(Faded("PlayerFrame"), "turned on again: the hit from before does not count")
+	M.Hit("player", "WOUND")
+	Wait(0.5)
+	ok(Full("PlayerFrame"), "on: shown")
+	Slash("hits off")
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "turned off while shown: hides")
+	M.Hit("player", "WOUND")
+	Wait(0.3)
+	Slash("hits off")
+	Slash("hits on")
+	Wait(0.7)
+	ok(Faded("PlayerFrame"), "off and on again at once: the hit before is forgotten")
+	-- The test: what happens to you does not show in it.
+	Slash("test")
+	M.Hit("player", "WOUND")
+	Wait(0.5)
+	ok(Faded("PlayerFrame"), "a hit in the test: still hidden")
+	M.Hover(PlayerFrame)
+	Wait(0.3)
+	ok(Full("PlayerFrame"), "(the pointer, what you do, still shows it in the test)")
+	M.Unhover()
+	Wait(3)
+	ok(Faded("PlayerFrame"), "and hides again in the test")
+	Slash("test")
+	Wait(0.5)
+	ok(Full("PlayerFrame"), "the test stopped within 5 s of the hit: the hit's time shows it")
+end)
+
+Scenario("hits: the settings window: Show on hit or heal and its Hides after", function()
+	local ns = Boot()
+	local controls = Window(ns)
+	ok(controls.hits ~= nil and controls.hitStay ~= nil, "a tick box and a choice of seconds")
+	eq(controls.hits:GetChecked(), true, "ticked")
+	local _, _, _, _, _, _, _, hitRows = ns.Options.Rows()
+	eq(#hitRows, 2, "two rows")
+	eq(hitRows[1].title, "Show on hit or heal", "named")
+	eq(hitRows[2].title, "Hides after", "and its Hides after")
+	eq(controls.hits:GetParent(), hitRows[1], "the box in its row")
+	ok(string.find(hitRows[1].tooltip, "Player frame", 1, true) ~= nil and string.find(hitRows[1].tooltip, "Pet Frame", 1, true) ~= nil,
+		"its tooltip names the two frames")
+	ok(string.find(hitRows[1].tooltip, "come back on their own do not count", 1, true) ~= nil, "and says regeneration does not count")
+	ok(string.find(hitRows[2].tooltip, "blink", 1, true) ~= nil, "Hides after: why not too short")
+	eq(controls.hitStay.text, "5 s", "5 s")
+	local labels = {}
+	for _, r in ipairs(controls.hitStay.radios) do labels[#labels + 1] = r.text end
+	eq(table.concat(labels, ","), "2 s,3 s,5 s,10 s,20 s", "the choices")
+	M.PickMenu(controls.hitStay, "10 s")
+	eq(ns.settings.hitStay, 10, "picked 10 s")
+	-- Neither frame captured (as it comes): both rows grey, and the tooltip says why.
+	ns.Options.Refresh()
+	eq(hitRows[1].text.textColor[1], 0.5, "grey while neither frame is captured")
+	eq(hitRows[2].text.textColor[1], 0.5, "its Hides after too")
+	M.Hover(hitRows[1])
+	ns.Options.UpdateHover()
+	ok(string.find(Tooltip(), "Neither Player nor Pet Frame is captured", 1, true) ~= nil, "the tooltip says why: " .. Tooltip())
+	M.Unhover()
+	ns.Options.UpdateHover()
+	local partRows = ns.Options.Rows()
+	partRows.pet.check:Click()
+	eq(Captured("pet"), true, "the Pet Frame captured from the list")
+	eq(hitRows[1].text.textColor[1], 1, "white once one is")
+	eq(hitRows[2].text.textColor[1], 1, "its Hides after too")
+	controls.hits:Click()
+	eq(ns.settings.hits, false, "unticked")
+	eq(hitRows[1].text.textColor[1], 1, "the box's row stays white")
+	eq(hitRows[2].text.textColor[1], 0.5, "Hides after grey while it is off")
+	M.Hover(hitRows[2])
+	ns.Options.UpdateHover()
+	ok(string.find(Tooltip(), "Show on hit or heal is off", 1, true) ~= nil, "its tooltip says why: " .. Tooltip())
+	M.Unhover()
+	ns.Options.UpdateHover()
+	Slash("hits on")
+	eq(controls.hits:GetChecked(), true, "the slash command ticks it")
+	eq(hitRows[2].text.textColor[1], 1, "and Hides after white")
+	LayoutFits(ns, "with the hit rows")
+	local _, buttons = ns.Options.Controls()
+	M.DragResize(ClearViewOptions, buttons.resize, 100, 100)
+	LayoutFits(ns, "the smallest window")
+	local used, room = ns.Options.Layout()
+	ok(used[3] + 6 <= room and used[3] + 6 + 20 > room, string.format("the smallest height is no taller than it needs: %d of %d", used[3], room))
+end)
+
+Scenario("hits: the legacy client's window has them too", function()
+	local ns = Boot({ before = function() M.UseLegacyClient() end })
+	local controls = Window(ns)
+	ok(controls.hits ~= nil and controls.hitStay ~= nil, "a box and a button")
+	eq(controls.hitStay:GetText(), "5 s", "the button says 5 s")
+	controls.hitStay:Click()
+	eq(ns.settings.hitStay, 10, "a click: the next choice")
+	eq(controls.hitStay:GetText(), "10 s", "and says so")
+	ns.SetHitStay(20)
+	controls.hitStay:Click()
+	eq(ns.settings.hitStay, 2, "after the last: the first")
+	LayoutFits(ns, "legacy")
+end)
+
+Scenario("hits: the slash command", function()
+	local ns = Boot()
+	Slash("hits")
+	ok(string.find(LastChat(), "Shown on hit or heal: |cff40ff40on|r; hidden again 5 s after the last one.", 1, true) ~= nil, "says: " .. LastChat())
+	Slash("hits stay 10")
+	eq(ns.settings.hitStay, 10, "10 s")
+	ok(string.find(LastChat(), "stays 10 s after the last hit or heal", 1, true) ~= nil, "said")
+	Slash("hits stay 0")
+	eq(ns.settings.hitStay, 10, "0 refused")
+	ok(string.find(LastChat(), "/cv hits stay 5", 1, true) ~= nil and string.find(LastChat(), "(2, 3, 5, 10 or 20)", 1, true) ~= nil, "and says what to type")
+	Slash("hits stay soon")
+	eq(ns.settings.hitStay, 10, "words refused")
+	Slash("heal off")
+	eq(ns.settings.hits, false, "/cv heal off")
+	Slash("hit on")
+	eq(ns.settings.hits, true, "/cv hit on")
+	ok(string.find(LastChat(), "/cv add player", 1, true) ~= nil, "nothing captured: says how to capture the frames")
+	Slash("add pet")
+	Slash("heals off")
+	Slash("hits on")
+	ok(string.find(LastChat(), "/cv add player", 1, true) == nil, "the Pet Frame captured: no such note")
+	Slash("hits maybe")
+	ok(string.find(LastChat(), "Use |cffffd100/cv hits on|r", 1, true) ~= nil, "an odd word: says what to type")
+	Slash("hits |cffff0000x")
+	ok(string.find(LastChat(), "|cffff0000", 1, true) == nil, "no color code echoed")
+	local before = ChatCount("Shown on hit or heal: |cff40ff40on|r")
+	Slash("status")
+	eq(ChatCount("Shown on hit or heal: |cff40ff40on|r"), before + 1, "status has the line")
+	Slash("help")
+	ok(ChatCount("|cffffd100/cv hits on|r") >= 1, "help names it")
+	Slash("reset")
+	eq(ns.settings.hits, true, "reset: on")
+	eq(ns.settings.hitStay, 5, "reset: 5 s")
+	Slash("add player")
+	Wait(1)
+	M.Hit("player", "HEAL")
+	M.Hit("player", "MISS")
+	M.Hit("target", "WOUND")
+	Slash("debug")
+	ok(ChatCount("Hits: Player (heal, ") == 1, "debug: the last heal")
+	ok(ChatCount("2 seen for you or your pet since login") == 1, "debug: how many the game told of")
+	ok(ChatCount("Shown on hit or heal: |cff40ff40on|r; hidden again 5 s after the last one.") >= 2, "debug: the setting")
+end)
+
+Scenario("saved data: Show on hit or heal and its seconds are repaired", function()
+	local ns = Boot({ db = { welcomed = true, settings = { hits = 1, hitStay = 0 } } })
+	eq(ns.settings.hits, true, "not a yes or no: the default")
+	eq(ns.settings.hitStay, 5, "0 is not a choice: the default")
+	ns = Boot({ db = { welcomed = true, settings = { hits = false, hitStay = 7 } } })
+	eq(ns.settings.hits, false, "kept")
+	eq(ns.settings.hitStay, 5, "7 is not a choice")
+	ns = Boot({ db = { welcomed = true, settings = { hitStay = 0 / 0 } } })
+	eq(ns.settings.hitStay, 5, "NaN")
+	ns = Boot({ db = { welcomed = true, settings = { hitStay = 20 } } })
+	eq(ns.settings.hitStay, 20, "a choice is kept")
+	ns = Boot({ db = { welcomed = true, settings = { keys = true, keyStay = 3 } } })
+	eq(ns.settings.hits, true, "an older account: on")
+	eq(ns.settings.hitStay, 5, "and 5 s")
+	ns = Boot({ db = { welcomed = true, window = { height = 600 } } })
+	eq(ClearViewDB.window.height, 630, "a height kept from 1.2.0's smallest is raised to the new smallest")
+end)
+
+-- ---------------------------------------------------------------------------
 -- Soak: random steps, checked against what should show
 -- ---------------------------------------------------------------------------
 
@@ -3382,9 +3759,46 @@ local function KeysModel()
 	return k
 end
 
+-- Hits and heals as the doc describes them, kept by the test from what it
+-- sent: a hit, a heal or power gained (WOUND, HEAL, ENERGIZE) on you or the
+-- vehicle you drive (the Player frame) or on your pet (the Pet Frame), out of
+-- combat, while hiding is on or a test runs, with Show on hit or heal ticked
+-- and that frame captured, shows it until "Hides after" after; never during
+-- the test, never in combat. Forgotten when a fight starts, for parts let go,
+-- while hiding is off and no test runs, and while Show on hit or heal is off.
+local function HitsModel()
+	local h = { at = {} }
+	local PARTS = { player = "player", vehicle = "player", pet = "pet" }
+	local KINDS = { WOUND = true, HEAL = true, ENERGIZE = true }
+	local function Counts(key, testing)
+		local s = M.ns.settings
+		return s.hits and (s.enabled or testing) and not M.combat and ClearViewDB.captured[key] == true
+	end
+	function h.Hit(unit, kind, testing, secret)
+		local key = not secret and PARTS[unit]
+		if key and KINDS[kind] and Counts(key, testing) then h.at[key] = M.now end
+	end
+	function h.Update(testing)
+		for key in pairs(h.at) do
+			if not Counts(key, testing) then h.at[key] = nil end
+		end
+	end
+	function h.Holds(key, s)
+		if not s.hits or M.combat then return false end
+		local at = h.at[key]
+		return at ~= nil and M.now < at + s.hitStay
+	end
+	function h.Ends(s)
+		local ends = {}
+		for _, at in pairs(h.at) do ends[#ends + 1] = at + s.hitStay end
+		return ends
+	end
+	return h
+end
+
 -- What a part should show once settled: nil (the game's), 1 or 0. The rule,
 -- written again here from the doc, not from the addon.
-local function Expected(element, s, testing, chat, pointer, keys)
+local function Expected(element, s, testing, chat, pointer, keys, hits)
 	if not ClearViewDB.captured[(element.part or element).key] then return nil end
 	if not s.enabled and not testing then return nil end
 	if M.editMode then return 1 end
@@ -3395,6 +3809,7 @@ local function Expected(element, s, testing, chat, pointer, keys)
 	if testing then return 0 end
 	local held = chat and chat.HeldUntil(s)
 	if isChat and held and M.now < held then return 1 end
+	if hits and hits.Holds(element.key, s) then return 1 end
 	if s.combat and M.combat then return 1 end
 	if s.combat and chat and chat.combatEnd and M.now < chat.combatEnd + s.combatStay then return 1 end
 	return 0
@@ -3405,11 +3820,13 @@ Scenario("soak: random steps, every part where it should be", function()
 	M.onLine = chat.OnLine
 	local pointer = PointerModel()
 	local keys = KeysModel()
+	local hits = HitsModel()
 	local wasTyping = false
 	local ns = Boot({ before = function() M.UseGamepad(true) end })
 	local rnd = Rng(SOAK_SEED)
 	local parts = ns.Elements.List()
 	local elements = ns.Elements.Units()
+	local hitSeen = 0 -- checks where the Player frame or Pet Frame showed only for a hit or heal
 	local keySeen = 0 -- checks where a part showed only for a key press or a held trigger
 	local padSeen = 0 -- ... of them, one of the controller's groups
 	local testUntil -- when the test the soak started ends
@@ -3420,6 +3837,13 @@ Scenario("soak: random steps, every part where it should be", function()
 		local command = commands[rnd(#commands)]
 		M.PressKey(command)
 		keys.Command(command, Testing())
+	end
+	local function HitSomething()
+		local unit = ({ "player", "player", "pet", "pet", "vehicle", "target", "party1" })[rnd(7)]
+		local kind = ({ "WOUND", "WOUND", "HEAL", "ENERGIZE", "MISS", "DODGE", "IMMUNE" })[rnd(7)]
+		local secret = rnd(10) == 1
+		M.Hit(unit, kind, { secretUnit = secret })
+		hits.Hit(unit, kind, Testing(), secret)
 	end
 	local chatSeen = 0 -- checks where the chat showed and the rest was hidden
 	local pointerSeen = 0 -- checks where a part showed only for the pointer
@@ -3471,6 +3895,7 @@ Scenario("soak: random steps, every part where it should be", function()
 		function() if M.casting or M.channeling then M.StopCast() else M.StartCast("Spell", rnd(2) == 1) end end,
 		-- The pointer: on a frame, in the gap of one (the world has the
 		-- mouse), under something else on top, away; its settings.
+		function() M.Hover(hoverables[rnd(#hoverables)]) end,
 		function() M.Hover(hoverables[rnd(#hoverables)]) end,
 		function() M.Hover(hoverables[rnd(#hoverables)].button) end,
 		function()
@@ -3551,6 +3976,11 @@ Scenario("soak: random steps, every part where it should be", function()
 			M.OpenClassFlyout(side, M.pad[side .. "ClassAction"].parent == M.pad.PageUnit)
 		end,
 		function() M.override = not M.override end,
+		-- Hits and heals out of combat (and in it), the frames they show, the settings.
+		HitSomething, HitSomething, HitSomething, HitSomething,
+		function() ns.SetCaptured(rnd(2) == 1 and "player" or "pet", rnd(4) ~= 1) end,
+		function() ns.SetFlag("hits", rnd(4) ~= 1) end,
+		function() ns.SetHitStay(ns.HIT_STAY_CHOICES[rnd(#ns.HIT_STAY_CHOICES)]) end,
 	}
 	-- Quiet again (otherwise the walk would rarely see a part hidden): out of
 	-- combat, Edit Mode closed, hiding on, some parts captured.
@@ -3573,6 +4003,7 @@ Scenario("soak: random steps, every part where it should be", function()
 		-- The pointer and the keys, as the addon will see them from its next look.
 		pointer.Update(ns.settings.enabled or (testUntil ~= nil and M.now < testUntil))
 		keys.Update(Testing())
+		hits.Update(Testing())
 		-- When you stopped typing.
 		local typing = M.IsTyping()
 		if wasTyping and not typing then chat.typedEnd = M.now end
@@ -3613,6 +4044,7 @@ Scenario("soak: random steps, every part where it should be", function()
 			local ends = { testUntil or -1e9, chat.HeldUntil(ns.settings) or -1e9, fightUntil }
 			for _, at in ipairs(pointer.Ends(ns.settings)) do ends[#ends + 1] = at end
 			for _, at in ipairs(keys.Ends(ns.settings)) do ends[#ends + 1] = at end
+			for _, at in ipairs(hits.Ends(ns.settings)) do ends[#ends + 1] = at end
 			for _, at in ipairs(ends) do
 				if math.abs(at - M.now) < 0.7 then near = math.max(near or at, at) end
 			end
@@ -3623,12 +4055,16 @@ Scenario("soak: random steps, every part where it should be", function()
 		if testUntil and not testing then testUntil = nil end
 		if not ns.settings.enabled and not testing then pointer.Update(false) end -- (a test ended with hiding off)
 		keys.Update(testing)
+		hits.Update(testing)
 		local restHidden = false
 		for _, element in ipairs(elements) do
-			if element.category.key ~= "chat" and Expected(element, ns.settings, testing, chat, pointer, keys) == 0 then restHidden = true end
+			if element.category.key ~= "chat" and Expected(element, ns.settings, testing, chat, pointer, keys, hits) == 0 then restHidden = true end
 		end
 		for _, element in ipairs(elements) do
-			local want = Expected(element, ns.settings, testing, chat, pointer, keys)
+			local want = Expected(element, ns.settings, testing, chat, pointer, keys, hits)
+			if want == 1 and not testing and hits.Holds(element.key, ns.settings) and Expected(element, ns.settings, testing, chat, nil) == 0 then
+				hitSeen = hitSeen + 1
+			end
 			if want == 1 and pointer.Holds(element.key, ns.settings) and Expected(element, ns.settings, testing, chat, nil) == 0 then
 				pointerSeen = pointerSeen + 1
 			end
@@ -3683,6 +4119,8 @@ Scenario("soak: random steps, every part where it should be", function()
 	SOAK_SEEN.keys = keySeen
 	ok(keySeen >= SOAK_STEPS / 40, string.format("soak: a part shown for a key in only %d checks of %d steps", keySeen, SOAK_STEPS))
 	ok(keySeen - padSeen >= SOAK_STEPS / 200, string.format("soak: a keyboard's bar shown for a key in only %d checks of %d steps", keySeen - padSeen, SOAK_STEPS))
+	SOAK_SEEN.hits = hitSeen
+	ok(hitSeen >= SOAK_STEPS / 100, string.format("soak: a frame shown for a hit or heal in only %d checks of %d steps", hitSeen, SOAK_STEPS))
 	SOAK_SEEN.pad = padSeen
 	ok(padSeen >= SOAK_STEPS / 200, string.format("soak: a controller group shown for a key in only %d checks of %d steps", padSeen, SOAK_STEPS))
 	M.onLine = nil

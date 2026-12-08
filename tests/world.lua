@@ -686,6 +686,17 @@ function M.PressKey(command)
 	error("PressKey: no such key command " .. command)
 end
 
+-- The game's UNIT_COMBAT, the event behind the numbers on the portraits
+-- (CombatFeedback.lua): whose portrait, what kind ("WOUND", "HEAL",
+-- "ENERGIZE", "MISS", ...), flags, the amount (always secret on Forever:
+-- ForeverAPI's probe saw only "s,s,s,S,n") and the school.
+-- opts: flags, amount, secretUnit, secretKind.
+function M.Hit(unit, kind, opts)
+	opts = opts or {}
+	M.Fire("UNIT_COMBAT", opts.secretUnit and M.Secret(unit) or unit, opts.secretKind and M.Secret(kind) or kind,
+		opts.flags or "", M.Secret(opts.amount or 120), 1)
+end
+
 -- Builds the game's screen (called by the scenarios' Boot, after any M.missing).
 function M.BuildScreen()
 	for _, name in ipairs(M.GAME_FRAME_NAMES) do

@@ -2,7 +2,7 @@
 
 # ClearView
 
-Hides your action bars, and any other part of the screen you pick, until you need them: in combat, under the pointer, when you press a key, or when you type or get a message.
+Hides your action bars, and any other part of the screen you pick, until you need them: in combat, under the pointer, when you press a key, when you are hit or healed, or when you type or get a message.
 
 Made for **World of Warcraft: Forever** (interface 16001).
 
@@ -28,6 +28,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
   - while the game's **Edit Mode** is open;
   - **under the pointer**: a hidden part shows while you point at it, then hides again 2 seconds after the pointer leaves (you can change the delay);
   - **on a key press**: a hidden bar shows when you press a key bound to one of its buttons, then hides again 3 seconds after your last press (you can change the delay). With a **controller**, only the group of buttons you are using shows: the right trigger's group while you hold the right trigger, the left trigger's with the left, the bottom group with both, the top group with neither (its Interact, Inspect, Back and Jump buttons do not count);
+  - **on a hit or heal**: out of combat, a hidden **Player** frame shows when you are hit, healed, or given mana (or rage or energy) by something, and a hidden **Pet Frame** when your pet is. It hides again 5 seconds after the last one (you can change the delay). Health and mana that come back on their own do not count;
   - a hidden **chat** shows **while you type** and for 10 seconds **after a new message**. You choose whether player messages, the game's messages (and other addons') or your typing count, and how long it stays.
 - **Test (5 s)** hides the captured parts for five seconds, so you can see what it looks like.
 - The settings window is in the game's own style. **Drag its bottom right corner** to make it bigger or smaller; it remembers its size.
@@ -60,6 +61,8 @@ Made for **World of Warcraft: Forever** (interface 16001).
 | `/cv hover stay <seconds>` | How long it stays after the pointer leaves: 0, 1, 2, 3, 5 or 10 |
 | `/cv keys on`, `off` | A captured bar shows when you press a key bound to it, or not |
 | `/cv keys stay <seconds>` | How long it stays after the last press: 1, 2, 3, 5 or 10 |
+| `/cv hits on`, `off` | Out of combat, the Player frame and Pet Frame show when hit or healed, or not |
+| `/cv hits stay <seconds>` | How long they stay after the last hit or heal: 2, 3, 5, 10 or 20 |
 | `/cv chat` | What brings a captured chat back: `typing`, `players`, `game` with `on` or `off`, and `stay <5, 10, 20, 30 or 60>` |
 | `/cv minimap on`, `off` | Shows or hides the minimap button |
 | `/cv status` | What is hiding now, and why |
@@ -73,6 +76,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
 - A frame the game marks as forbidden is never touched.
 - Key presses are seen through the game's own functions for its action bar keys (`ActionButtonDown`, `MultiActionButtonDown`, the pet and stance bars', and the controller's), watched after they have run: ClearView never changes or blocks a key press. A key that does not go through the game's action bar keys (a `/click` macro, another addon's key bindings) is not seen.
 - The controller's class action button is left as the game has it while its flyout is open.
+- Addons may not read your health or mana on WoW Forever, even out of combat: the game keeps those numbers secret. Hits and heals are seen through the event behind the numbers on the portraits (`UNIT_COMBAT`), which says whose portrait and what kind (a hit, a heal, power gained), never how much. So a hit that was fully absorbed brings the frame back too, and a miss, dodge or parry does not. Health and mana that come back on their own raise no such event.
 - Another window lying on top of a hidden part stops the pointer from bringing it back.
 - The combat log window's lines do not bring the chat back. ClearView never reads what a message says, only whose it is.
 - A part another addon has moved somewhere else, or replaced, may not be found. `/cv list` marks parts that are not on screen.

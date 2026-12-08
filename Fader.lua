@@ -14,15 +14,17 @@
 --      parts show (you see what you type, even during a test).
 --   5. A test running: the captured parts are hidden.
 --   6. A new message, or your typing, in the last few seconds ("Hidden chat
---      comes back" settings): the captured chat parts show.
+--      comes back" settings): the captured chat parts show. Out of combat, a
+--      hit or heal on you or your pet within its "Hides after" ("Show on hit
+--      or heal" ticked): the Player frame or the Pet Frame shows.
 --   7. In combat, or within "After a fight" seconds of its end, with "Show in
 --      combat" ticked: the captured parts show.
 --   8. Otherwise: the captured parts are hidden.
 -- Parts that are not captured are always left to the game. Rule 3 brings back
 -- only the part under the pointer or pressed, rules 4 and 6 only the Chat
--- group's parts; everything else follows the other rules. What you do yourself
--- (point, press, type) shows a part even in the test; what merely happens
--- (messages, fights) does not.
+-- group's parts and the frame hit or healed; everything else follows the
+-- other rules. What you do yourself (point, press, type) shows a part even in
+-- the test; what merely happens (messages, hits, fights) does not.
 --
 -- The controller's bars hide as four groups (Elements.Units: a part, or each
 -- piece of a part made of pieces): all the same, except under rule 3.
@@ -70,6 +72,7 @@ local function Look()
 		why = "hiding is off"
 		ns.Moments.ForgetPointer()
 		ns.Moments.ForgetKeys()
+		ns.Moments.ForgetHits()
 	elseif ns.Moments.InEditMode() then
 		target = 1
 		why = "Edit Mode is open: everything shows"
@@ -101,22 +104,28 @@ local function Look()
 		end
 	end
 	local any, anyChat = false, false
-	local pointed -- why a part under the pointer (or pressed) shows although the rest may not
+	local pointed -- why a part under the pointer (pressed, hit) shows although the rest may not
 	local focus = target ~= nil and ns.Elements.MouseFocus() or nil
 	if not s.keys then
 		ns.Moments.ForgetKeys() -- (presses from before it was turned on do not count)
 	elseif target ~= nil then
 		ns.Moments.ReadTriggers(now)
 	end
+	if not s.hits or ns.InCombat() then
+		ns.Moments.ForgetHits() -- (none while it is off or in a fight; those before do not count after)
+	end
 	for _, unit in ipairs(ns.Elements.Units()) do
 		local key = unit.key
 		if ns.db.captured[ns.Elements.PartOf(unit).key] then
 			any = true
-			local hold, left, pressedHold, pressedLeft
+			local hold, left, pressedHold, pressedLeft, hitHold, hitLeft
 			if target ~= nil then
 				hold, left = ns.Moments.PointerHold(unit, now, focus)
 				-- (Asked even under the pointer: a press's time runs on.)
 				pressedHold, pressedLeft = ns.Moments.KeyHold(unit, now)
+				if not testLeft then
+					hitHold, hitLeft = ns.Moments.HitHold(unit, now)
+				end
 			end
 			local isChat = chat ~= nil and unit.category.key == "chat"
 			anyChat = anyChat or isChat
@@ -135,6 +144,11 @@ local function Look()
 				end
 			elseif isChat then
 				wanted[key] = 1
+			elseif hitHold then
+				wanted[key] = 1
+				if not pointed and target == 0 then
+					pointed = string.format("shown after a hit or heal: %s, %d s more", unit.label, math.ceil(hitLeft))
+				end
 			else
 				wanted[key] = target
 			end
@@ -142,6 +156,7 @@ local function Look()
 			wanted[key] = nil
 			ns.Moments.ForgetPointer(key)
 			ns.Moments.ForgetKeys(key)
+			ns.Moments.ForgetHits(key)
 		end
 	end
 	if not any and target ~= nil then

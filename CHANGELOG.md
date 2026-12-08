@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0 (2026-12-08)
+
+- Show on hit or heal: out of combat, a hidden Player frame shows when you are hit, healed, or given mana (or rage or energy) by something, and a hidden Pet Frame when your pet is. Each hides again 5 seconds after the last one (you can change the delay, or turn it off). Health and mana that come back on their own do not count. Only these two frames come back, and only once you have captured them under Unit Frames.
+- The settings window is a little taller (650 by default, 630 at its smallest), to fit the two new settings.
+
 ## 1.2.0 (2026-12-07)
 
 - Show on key press: a hidden action bar shows when you press a key bound to one of its buttons, and hides again 3 seconds after your last press (you can change the delay, or turn it off). Each bar shows on its own.

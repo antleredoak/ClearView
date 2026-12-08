@@ -16,6 +16,9 @@
 --   key presses a captured bar shows when a key bound to it is pressed (with a
 --               controller: only the group of buttons in use), and for a
 --               moment after ("Hides after", 3 s by default)
+--   hits        out of combat, the Player frame shows when you are hit,
+--               healed or given mana by something, the Pet Frame when your
+--               pet is, and for a while after ("Hides after", 5 s by default)
 --
 -- Combat is kept in Core (ns.InCombat); whether it shows the parts is a setting.
 
@@ -572,6 +575,91 @@ function Moments.KeyInfo(now)
 end
 
 -- ---------------------------------------------------------------------------
+-- Hits and heals
+-- ---------------------------------------------------------------------------
+-- Out of combat, the Player frame shows when you are hit, healed, or given
+-- mana (rage, energy) by something, and the Pet Frame when your pet is; each
+-- hides again "Hides after" seconds after its last one. The game tells addons
+-- with UNIT_COMBAT, the event behind the numbers on those portraits
+-- (CombatFeedback.lua): whose portrait and what kind are plain words, the
+-- amount is always secret and is never read. Health and mana that come back
+-- on their own raise no such event, and the values themselves are secret to
+-- addons (UnitHealth, UnitPower), so nothing else is watched.
+--
+-- Counted while hiding is on or a test runs, out of combat, for captured
+-- parts. Forgotten when a fight starts ("Show in combat" decides then), for a
+-- part let go, while hiding is off, and while the setting is off. They never
+-- show anything during the test (they happen to you; you do not do them).
+
+-- The kinds that change what the portrait shows: a hit (also one fully
+-- absorbed: the amount that would tell is secret), a heal, power gained. A
+-- miss, dodge, parry, block, resist or immunity changes nothing.
+local HIT_KINDS = { WOUND = "hit", HEAL = "heal", ENERGIZE = "power" }
+-- Whose portrait: the Player frame shows you (or the vehicle you drive), the Pet Frame your pet.
+local HIT_PARTS = { player = "player", vehicle = "player", pet = "pet" }
+Moments.HIT_KINDS, Moments.HIT_PARTS = HIT_KINDS, HIT_PARTS
+
+local hitAt = {} -- [part key] = GetTime() of the last hit or heal that counts
+local hitKind = {} -- [part key] = its kind, in a word, for /cv debug
+local hitsSeen = 0 -- UNIT_COMBAT for you or your pet since login, misses too, counted or not (for /cv debug)
+
+-- UNIT_COMBAT(unit, kind, flags, amount, school).
+function Moments.OnUnitCombat(unit, kind)
+	local key = HIT_PARTS[ns.Text(unit) or ""]
+	if not key then
+		return
+	end
+	hitsSeen = hitsSeen + 1
+	local word = HIT_KINDS[ns.Text(kind) or ""]
+	local s = ns.settings
+	if not word then
+		return
+	end
+	if not s or not s.hits or not Active() or ns.InCombat() or not ns.db.captured[key] then
+		return
+	end
+	hitAt[key], hitKind[key] = GetTime(), word
+	Poke()
+end
+
+-- Whether a hit or heal holds a unit up now: "after" and the seconds left; nil
+-- otherwise. (With the setting off or in a fight there is none: the fader
+-- forgets them all first, in the same look.)
+function Moments.HitHold(unit, now)
+	local at = hitAt[unit.key]
+	if at then
+		local left = at + ns.settings.hitStay - now
+		if left > 0 then
+			return "after", left
+		end
+	end
+	return nil
+end
+
+-- Forgets the hits on one part (let go), or on all (hiding off, a fight, the setting off).
+function Moments.ForgetHits(key)
+	if key then
+		hitAt[key], hitKind[key] = nil, nil
+	else
+		hitAt, hitKind = {}, {}
+	end
+end
+
+-- For /cv debug: the parts hit or healed in the last seconds, and how many times
+-- the game has told of a hit, heal or miss on you or your pet since login.
+function Moments.HitInfo(now)
+	now = now or GetTime()
+	local parts = {}
+	for _, unit in ipairs(ns.Elements.Units()) do
+		local at = hitAt[unit.key]
+		if at and now - at < 30 then
+			parts[#parts + 1] = string.format("%s (%s, %.1f s ago)", unit.label, hitKind[unit.key] or "?", now - at)
+		end
+	end
+	return #parts > 0 and table.concat(parts, ", ") or "none lately", hitsSeen
+end
+
+-- ---------------------------------------------------------------------------
 -- Start
 -- ---------------------------------------------------------------------------
 
@@ -602,4 +690,5 @@ function Moments.Init()
 	end
 	ns.On("UPDATE_CHAT_WINDOWS", Moments.WatchChat)
 	ns.On("UPDATE_FLOATING_CHAT_WINDOWS", Moments.WatchChat)
+	ns.On("UNIT_COMBAT", Moments.OnUnitCombat)
 end
