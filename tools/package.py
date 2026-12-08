@@ -4,6 +4,11 @@
 What goes in: every file of the addon except what .pkgmeta's "ignore" lists and anything whose name starts with a dot
 (.git, .github, .luacheckrc ...). The same files the CurseForge packager would take.
 
+So that CurseForge's zip (built by its own packager from the release tag) holds the same files as this one, it refuses
+when a file going in holds one of the packager's replacement keywords (@project-version@, --@debug@ and the like:
+CurseForge's packager would rewrite them), or when the changelog .pkgmeta names for CurseForge is missing (CurseForge
+would quietly use a list of commits instead).
+
 The zip holds the same entries for the same files: in name order, one fixed date, the same permissions. (The
 compressed bytes may differ between machines with different zlib builds; the files unzipped are the same.)
 
@@ -32,23 +37,34 @@ if args.version:
 
 
 def read_pkgmeta(path):
-    """The two keys this project's .pkgmeta uses: package-as and the ignore list."""
-    name, ignore, in_ignore = tocs[0].stem, [], False
+    """The keys this project's .pkgmeta uses: package-as, the ignore list, and manual-changelog's file
+    ("manual-changelog: FILE", or "manual-changelog:" with "filename: FILE" under it)."""
+    name, ignore, changelog, section = tocs[0].stem, [], None, None
     if not path.exists():
-        return name, ignore
+        return name, ignore, changelog
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if not line.startswith((" ", "\t", "-")):
-            in_ignore = line.split(":", 1)[0].strip() == "ignore"
-            if line.startswith("package-as:"):
-                name = line.split(":", 1)[1].strip()
-        elif in_ignore and line.strip().startswith("- "):
-            ignore.append(line.strip()[2:].strip().strip("/"))
-    return name, ignore
+        if "\t" in line[: len(line) - len(line.lstrip())]:
+            sys.exit(f"{path.name}: a tab in the indentation (YAML wants spaces): {line!r}")
+        key, _, value = line.strip().partition(":")
+        value = value.split(" #", 1)[0].strip()
+        if not line.startswith((" ", "-")):
+            section = key.strip()
+            if section == "package-as":
+                name = value
+            elif section == "manual-changelog" and value:
+                changelog = value
+        elif section == "ignore" and line.strip().startswith("- "):
+            ignore.append(line.strip()[2:].split(" #", 1)[0].strip().strip("/"))
+        elif section == "manual-changelog" and key.strip() == "filename":
+            changelog = value
+    return name, ignore, changelog
 
 
-NAME, IGNORE = read_pkgmeta(ADDON / ".pkgmeta")
+NAME, IGNORE, CHANGELOG = read_pkgmeta(ADDON / ".pkgmeta")
+if CHANGELOG and not (ADDON / CHANGELOG).is_file():
+    sys.exit(f".pkgmeta names {CHANGELOG} as the changelog for CurseForge, but there is no such file")
 
 
 def wanted(rel):
@@ -62,6 +78,16 @@ def wanted(rel):
 files = sorted(p.relative_to(ADDON) for p in ADDON.rglob("*") if p.is_file() and wanted(p.relative_to(ADDON)))
 if not any(f.suffix == ".toc" for f in files):
     sys.exit("the package would have no .toc")
+
+# CurseForge's packager rewrites these in the files it packages (its "replacement tokens").
+KEYWORDS = re.compile(
+    rb"@(?:file|project)-[a-z-]+@"
+    rb"|@(?:end-)?(?:non-)?(?:debug|alpha|retail|classic|version-[a-z-]+)@"
+    rb"|@(?:end-)?do-not-package@|@localization\(")
+found = [f"{rel.as_posix()}: {m.group().decode()}" for rel in files
+         if rel.suffix != ".tga" for m in [KEYWORDS.search((ADDON / rel).read_bytes())] if m]
+if found:
+    sys.exit("CurseForge's packager would rewrite these, so its zip would differ from this one:\n  " + "\n  ".join(found))
 
 out = pathlib.Path(args.out)
 out.mkdir(parents=True, exist_ok=True)

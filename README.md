@@ -107,7 +107,9 @@ python3 tools/package.py          # dist/ClearView-<version>.zip, the files play
 
 GitHub Actions (`.github/workflows/build.yml`) runs all of the above on every push and pull request, builds the zip and tests it unzipped. The zip is kept with each run.
 
-To release, raise `## Version:` in `ClearView.toc`, add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`, and push to `main`. Once the tests pass, the workflow publishes a GitHub release `v<version>` with the zip and that entry as its notes. A version that is released already is not released again.
+To release, raise `## Version:` in `ClearView.toc`, add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`, and push to `main`. Once the tests pass, the workflow pushes the tag `v<version>` and publishes a GitHub release on it, with the zip and that entry as its notes. A version that is released already is not released again.
+
+CurseForge builds its own file from the same tag: the repository's webhook calls CurseForge's packager on every push, and the packager packages pushed tags only (a `v<version>` tag is a Release; a tag with `alpha` or `beta` in its name would be an alpha or a beta). It follows `.pkgmeta`: the `ClearView` folder, without `tests`, `docs`, `tools` and the dot-files, with `CHANGELOG.md` as the file's changelog. `tools/package.py` follows the same rules and refuses a file holding one of the packager's replacement keywords (the words between two `@` signs in [CurseForge's packaging guide](https://support.curseforge.com/support/solutions/articles/9000197281-automatic-packaging)), so both zips hold the same files. The `## Interface: 16001` line is what marks the file for WoW Forever.
 
 ## License and credits
 

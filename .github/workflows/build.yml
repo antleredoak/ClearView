@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: MIT
 #
 # Every push and pull request: the tests, then the game package (the zip players install), tested again unzipped.
-# A push to main whose .toc version has no release yet: a GitHub release "vX.Y.Z" with that zip, its notes taken from
-# CHANGELOG.md. So to release: raise "## Version:" in ClearView.toc, add a "## X.Y.Z (date)" entry to CHANGELOG.md,
-# and push to main.
+# A push to main whose .toc version has no release yet: the tag "vX.Y.Z" pushed with git, then a GitHub release with
+# that zip, its notes taken from CHANGELOG.md. So to release: raise "## Version:" in ClearView.toc, add a
+# "## X.Y.Z (date)" entry to CHANGELOG.md, and push to main.
+#
+# The tag is pushed with git, not made by the release, because a pushed tag is what sends the repository's webhooks a
+# push event: CurseForge's packager (a webhook on this repository) builds and uploads its own file from that tag, with
+# .pkgmeta's settings, once the tests here have passed.
 name: Build and release
 
 on:
@@ -102,6 +106,19 @@ jobs:
         with:
           name: package
           path: dist
+      - name: Push the tag (CurseForge packages it)
+        if: steps.check.outputs.exists == 'false'
+        env:
+          TAG: v${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "::notice::$TAG is on GitHub already (a release that failed half way?): releasing from it, not pushing it again."
+          else
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              tag -a "$TAG" -m "ClearView $VERSION" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
       - name: Publish the release
         if: steps.check.outputs.exists == 'false'
         env:
@@ -111,4 +128,4 @@ jobs:
           gh release create "v$VERSION" "dist/ClearView-$VERSION.zip" \
             --title "ClearView $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            --target "$GITHUB_SHA"
+            --verify-tag
