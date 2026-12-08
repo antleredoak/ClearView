@@ -109,11 +109,17 @@ python3 tools/package.py          # dist/ClearView-<version>.zip, the files play
 
 ### Builds and releases
 
-GitHub Actions (`.github/workflows/build.yml`) runs all of the above on every push and pull request, builds the zip and tests it unzipped. The zip is kept with each run.
+`main` changes only through pull requests. GitHub Actions (`.github/workflows/build.yml`) runs all of the above on every pull request into `main` and again on every merge: the scenarios, two 10,000-step soaks, the check against the client, luacheck, the icon check, the zip built and tested again unzipped, and the mutation tests. A pull request can be merged once *Tests and package* and *Mutation tests* have passed. The zip is kept with each run, and each run's page sums up the numbers.
 
-To release, raise `## Version:` in `ClearView.toc`, add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`, and push to `main`. Once the tests pass, the workflow pushes the tag `v<version>` and publishes a GitHub release on it, with the zip and that entry as its notes. A version that is released already is not released again.
+To release:
 
-CurseForge builds its own file from the same tag: the repository's webhook calls CurseForge's packager on every push, and the packager packages pushed tags only (a `v<version>` tag is a Release; a tag with `alpha` or `beta` in its name would be an alpha or a beta). It follows `.pkgmeta`: the `ClearView` folder, without `tests`, `docs`, `tools` and the dot-files, with `CHANGELOG.md` as the file's changelog. `tools/package.py` follows the same rules and refuses a file holding one of the packager's replacement keywords (the words between two `@` signs in [CurseForge's packaging guide](https://support.curseforge.com/support/solutions/articles/9000197281-automatic-packaging)), so both zips hold the same files. The `## Interface: 16001` line is what marks the file for WoW Forever.
+1. On a branch, raise `## Version:` in `ClearView.toc` and add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`.
+2. Open a pull request into `main`. Once the tests pass, the workflow pushes the tag `v<version>-alpha.<n>` (a new one for each new push to the pull request), CurseForge builds an alpha file from it, and a comment on the pull request says how to get it: in the CurseForge app, right-click ClearView, *Release Type*, *Alpha*; or the zip from the run.
+3. Try the alpha in game, then merge. The workflow tests `main` again, pushes the tag `v<version>` and publishes a GitHub release on it, with the zip and the changelog entry as its notes; CurseForge builds the release from that tag.
+
+A version that is released already is not released again: a pull request that does not raise the version makes no alpha, and merging it releases nothing.
+
+CurseForge builds its own files from those tags: the repository's webhook calls CurseForge's packager on every push, and the packager packages pushed tags only (a tag with `alpha` in its name is an alpha, one with `beta` a beta, any other a release). It follows `.pkgmeta`: the `ClearView` folder, without `tests`, `docs`, `tools` and the dot-files, with `CHANGELOG.md` as the file's changelog. `tools/package.py` follows the same rules and refuses a file holding one of the packager's replacement keywords (the words between two `@` signs in [CurseForge's packaging guide](https://support.curseforge.com/support/solutions/articles/9000197281-automatic-packaging)), so both zips hold the same files. The `## Interface: 16001` line is what marks the file for WoW Forever.
 
 ## License and credits
 
