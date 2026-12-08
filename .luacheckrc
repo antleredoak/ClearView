@@ -19,6 +19,6 @@ read_globals = {
 	"HasVehicleActionBar", "InCombatLockdown", "IsInInstance", "IsInRaid", "MinimalSliderWithSteppersMixin",
 	"Minimap", "NUM_CHAT_WINDOWS", "PlaySound", "SOUNDKIT", "UIParent", "UISpecialFrames", "UnitAffectingCombat",
 	"UnitCanAttack", "UnitCastingInfo", "UnitChannelInfo", "UnitExists", "UnitHasVehicleUI", "UnitInVehicle",
-	"UnitIsDeadOrGhost", "WorldFrame", "geterrorhandler", "hooksecurefunc", "issecretvalue", "strtrim", "time",
+	"UnitIsDeadOrGhost", "UnitName", "GetRealmName", "WorldFrame", "geterrorhandler", "hooksecurefunc", "issecretvalue", "strtrim", "time",
 	"tinsert",
 }

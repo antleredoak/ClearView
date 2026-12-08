@@ -3571,6 +3571,282 @@ Scenario("saved data: Show on hit or heal and its seconds are repaired", functio
 end)
 
 -- ---------------------------------------------------------------------------
+-- Settings for all characters, or this character only
+-- ---------------------------------------------------------------------------
+
+local ME = "Testchar - Testrealm"
+local function Login(name, realm)
+	M.character = { name = name or "Testchar", realm = realm or "Testrealm" }
+end
+
+Scenario("characters: shared by default; one character takes its own, starting from the shared ones", function()
+	Login()
+	local ns = Boot({ db = { welcomed = true } })
+	eq(ns.OwnSettings(), false, "shared by default")
+	eq(next(ClearViewDB.characters), nil, "no character has anything of its own yet")
+	ns.SetFlag("combat", false)
+	ns.SetCaptured("player", true)
+	Wait(1)
+	ok(Faded("MainActionBar"), "the shared settings hide the bars")
+	Slash("profile character")
+	eq(ns.OwnSettings(), true, "own")
+	local mine = ClearViewDB.characters[ME]
+	ok(mine ~= nil and mine.own == true, "saved under the character's name and realm")
+	eq(mine.settings.combat, false, "started as a copy of the shared settings")
+	eq(mine.captured.player, true, "and of what is captured")
+	ok(mine.settings ~= ClearViewDB.settings and mine.captured ~= ClearViewDB.captured and mine.minimap ~= ClearViewDB.minimap,
+		"a copy, not the same tables")
+	Wait(1)
+	ok(Faded("MainActionBar"), "nothing changes on screen when taking them")
+	ok(string.find(LastChat(), "starting from the shared ones", 1, true) ~= nil, "says where they came from")
+	Slash("remove bars")
+	ns.SetFlag("combat", true)
+	Wait(1)
+	ok(Full("MainActionBar"), "its own: the bars let go show")
+	eq(ClearViewDB.captured.main, true, "the shared ones still capture the bars")
+	eq(ClearViewDB.settings.combat, false, "and keep their own combat setting")
+	eq(mine.captured.main, false, "its own let them go")
+
+	-- A reload: the same character keeps its own.
+	ns = Boot({ db = ClearViewDB })
+	eq(ns.OwnSettings(), true, "own after a reload")
+	eq(ns.settings.combat, true, "its own setting")
+	Wait(1)
+	ok(Full("MainActionBar"), "its own after a reload: the bars show")
+
+	-- Another character on the same account: the shared ones.
+	Login("Alt", "Testrealm")
+	ns = Boot({ db = ClearViewDB })
+	eq(ns.OwnSettings(), false, "another character: shared")
+	eq(ns.settings.combat, false, "the shared setting")
+	ok(ns.profile.captured == ClearViewDB.captured, "the shared captures")
+	eq(ClearViewDB.characters["Alt - Testrealm"], nil, "nothing saved for a character that did not ask")
+	-- The same name on another realm is another character.
+	Login("Testchar", "Otherrealm")
+	ns = Boot({ db = ClearViewDB })
+	eq(ns.OwnSettings(), false, "same name, another realm: shared")
+
+	-- Back to the first: its own; then back to the shared ones, keeping its own.
+	Login()
+	ns = Boot({ db = ClearViewDB })
+	eq(ns.OwnSettings(), true, "the first character again: own")
+	Slash("profile all")
+	eq(ns.OwnSettings(), false, "shared again")
+	mine = ClearViewDB.characters[ME]
+	eq(mine.own, nil, "no longer in use")
+	eq(mine.captured.main, false, "but kept")
+	ok(string.find(LastChat(), "Its own are kept", 1, true) ~= nil, "says they are kept")
+	ok(ns.profile.captured == ClearViewDB.captured, "the shared captures in use again")
+	Slash("profile character")
+	eq(ns.settings.combat, true, "taken again: the kept ones, not a new copy")
+	eq(ClearViewDB.characters[ME].captured.main, false, "the kept captures")
+	ok(ns.profile.captured == ClearViewDB.characters[ME].captured, "in use")
+end)
+
+Scenario("characters: the minimap button follows the settings in use", function()
+	Login()
+	local ns = Boot({ db = { welcomed = true, minimap = { angle = 200 }, characters = {
+		[ME] = { own = true, settings = {}, captured = {}, minimap = { angle = 40, hide = true } } } } })
+	eq(ns.OwnSettings(), true, "own")
+	ok(ns.button.settings == ClearViewDB.characters[ME].minimap, "the button keeps its place in this character's settings")
+	eq(ns.button:IsShown(), false, "hidden in its own")
+	local ownPoint = { ns.button:GetPoint(1) }
+	Slash("profile all")
+	ok(ns.button.settings == ClearViewDB.minimap, "the shared place")
+	eq(ns.button:IsShown(), true, "shown in the shared ones")
+	local sharedPoint = { ns.button:GetPoint(1) }
+	ok(ownPoint[4] ~= sharedPoint[4] or ownPoint[5] ~= sharedPoint[5], "moved to the shared place")
+	eq(ClearViewDB.characters[ME].minimap.hide, true, "its own stays hidden for next time")
+	Slash("minimap off")
+	eq(ClearViewDB.minimap.hide, true, "hiding it now hides the shared one")
+	Slash("profile character")
+	eq(ns.button:IsShown(), false, "own: hidden")
+	Slash("minimap on")
+	eq(ClearViewDB.characters[ME].minimap.hide, false, "showing it changes its own")
+	eq(ClearViewDB.minimap.hide, true, "not the shared one")
+end)
+
+Scenario("characters: reset puts back only the settings in use", function()
+	Login()
+	local ns = Boot({ db = { welcomed = true, settings = { combat = false, hoverStay = 10 } } })
+	Slash("profile character")
+	Slash("remove all")
+	Slash("reset")
+	eq(ns.OwnSettings(), true, "still its own")
+	eq(ns.settings.combat, true, "its own back to how they came")
+	eq(ClearViewDB.characters[ME].captured.main, true, "its captures too")
+	eq(ClearViewDB.settings.combat, false, "the shared ones untouched")
+	eq(ClearViewDB.settings.hoverStay, 10, "all of them")
+	ok(string.find(LastChat(), "This character's own settings", 1, true) ~= nil, "says whose")
+	Slash("profile all")
+	Slash("reset")
+	eq(ClearViewDB.settings.combat, true, "shared: the shared ones back")
+	ok(string.find(LastChat(), "This character's own", 1, true) == nil, "nothing about its own")
+end)
+
+Scenario("characters: /cv profile", function()
+	Login()
+	local ns = Boot({ db = { welcomed = true } })
+	Slash("profile")
+	ok(string.find(LastChat(), "Settings: shared by all characters.", 1, true) ~= nil, "says whose")
+	ok(string.find(LastChat(), "/cv profile character", 1, true) ~= nil, "and how to change it")
+	for _, words in ipairs({ "this character", "Character", "me", "own", "char" }) do
+		Slash("profile all")
+		Slash("profile " .. words)
+		eq(ns.OwnSettings(), true, "\"" .. words .. "\": its own")
+	end
+	for _, words in ipairs({ "all characters", "shared", "ALL", "account" }) do
+		Slash("profile character")
+		Slash("profile " .. words)
+		eq(ns.OwnSettings(), false, "\"" .. words .. "\": shared")
+	end
+	Slash("profile maybe|cffff0000")
+	eq(ns.OwnSettings(), false, "a refusal changes nothing")
+	ok(string.find(LastChat(), "/cv profile all", 1, true) ~= nil, "says what to type")
+	Slash("profiles character")
+	eq(ns.OwnSettings(), true, "profiles works too")
+	ok(string.find(LastChat(), "Testchar - Testrealm", 1, true) ~= nil, "names the character")
+	Slash("profile character")
+	ok(string.find(LastChat(), "starting from", 1, true) == nil, "already its own: nothing about a copy")
+	local before = ChatCount("Settings: this character's own (Testchar - Testrealm).")
+	Slash("status")
+	eq(ChatCount("Settings: this character's own (Testchar - Testrealm)."), before + 1, "status says whose")
+	Slash("debug")
+	ok(ChatCount("1 with their own settings") == 1, "debug counts them")
+	Slash("help")
+	ok(ChatCount("/cv profile all") >= 1 and ChatCount("this character's own") >= 1, "help lists it")
+end)
+
+Scenario("characters: the name not known yet", function()
+	Login()
+	M.character.nameUnknown = true
+	local ns = Boot({ db = { welcomed = true, settings = { combat = false }, characters = {
+		[ME] = { own = true, settings = { combat = true } } } } })
+	eq(ns.OwnSettings(), false, "the shared ones until the game says who is playing")
+	Slash("profile character")
+	ok(string.find(LastChat(), "has not said this character's name yet", 1, true) ~= nil, "a refusal says why")
+	eq(ns.OwnSettings(), false, "and changes nothing")
+	M.character.nameUnknown = nil
+	Wait(3)
+	eq(ns.OwnSettings(), true, "a moment after login its own are taken")
+	eq(ns.settings.combat, true, "its own setting")
+	-- A secret name (as in some places) counts as not known; nothing breaks.
+	Login()
+	M.character.nameSecret = true
+	ns = Boot({ db = ClearViewDB })
+	eq(ns.OwnSettings(), false, "secret: shared")
+	Slash("profile character")
+	eq(ns.OwnSettings(), false, "secret: refused")
+	M.character.nameSecret = nil
+	-- A realm not known yet either.
+	Login()
+	M.character.noRealm = true
+	ns = Boot({ db = ClearViewDB })
+	eq(ns.OwnSettings(), false, "no realm: shared")
+	Slash("profile character")
+	eq(ns.OwnSettings(), false, "no realm: refused")
+	eq(ClearViewDB.characters["Testchar - "], nil, "nothing saved under a name without its realm")
+	Login()
+	M.character.nameEmpty = true
+	ns = Boot({ db = ClearViewDB })
+	Slash("profile character")
+	eq(ns.OwnSettings(), false, "an empty name: refused")
+	eq(ClearViewDB.characters[" - Testrealm"], nil, "nothing saved without a name")
+	-- Not known when the addon loads, known at login: its own at once.
+	Login()
+	M.character.nameUnknown = true
+	ClearViewDB = { welcomed = true, characters = { [ME] = { own = true, settings = { combat = false } } } }
+	M.BuildScreen()
+	ns = M.LoadAddon(ADDON_NAME, ADDON_FILES)
+	M.Fire("ADDON_LOADED", ADDON_NAME)
+	eq(ns.OwnSettings(), false, "at load: not known, shared")
+	M.character.nameUnknown = nil
+	M.Fire("PLAYER_LOGIN")
+	eq(ns.OwnSettings(), true, "at login: its own, at once")
+	eq(ns.settings.combat, false, "its own setting")
+	Login()
+end)
+
+Scenario("characters: saved data repaired", function()
+	Login()
+	local ns = Boot({ db = { welcomed = true, characters = "x" } })
+	eq(type(ClearViewDB.characters), "table", "not a table: an empty list")
+	eq(ns.OwnSettings(), false, "shared")
+	ns = Boot({ db = { welcomed = true, settings = { combat = false }, captured = { player = true }, characters = {
+		[5] = { own = true, settings = {} },
+		[""] = { own = true, settings = {} },
+		["A - R"] = "x",
+		["B - R"] = { own = 1 },
+		[ME] = { own = true, junk = 1 },
+		["D - R"] = { own = true, settings = { combat = "x", hoverStay = 7, nonsense = 1 }, captured = { main = 3, nothing = true },
+			minimap = { angle = 0 / 0, hide = "yes" } },
+		["E - R"] = { settings = { hover = false } },
+	} } })
+	local c = ClearViewDB.characters
+	eq(c[5], nil, "a key that is not a name: dropped")
+	eq(c[""], nil, "an empty name: dropped")
+	eq(c["A - R"], nil, "not a table: dropped")
+	eq(c["B - R"], nil, "not own, nothing kept: dropped")
+	eq(c[ME].junk, nil, "unknown keys dropped")
+	eq(c[ME].settings.combat, false, "own but lost: a copy of the shared ones")
+	eq(c[ME].captured.player, true, "and of their captures")
+	eq(ns.OwnSettings(), true, "and in use")
+	local d = c["D - R"]
+	eq(d.settings.combat, true, "a wrong kind: the default")
+	eq(d.settings.hoverStay, 2, "not a choice: the default")
+	eq(d.settings.nonsense, nil, "unknown settings dropped")
+	eq(d.captured.main, true, "not a yes or no: as it comes")
+	eq(d.captured.nothing, nil, "unknown parts dropped")
+	eq(d.minimap.angle, 285, "NaN angle: the default")
+	eq(d.minimap.hide, false, "hide: a yes or no")
+	eq(c["E - R"].own, nil, "kept, not in use")
+	eq(c["E - R"].settings.hover, false, "kept settings kept")
+	eq(c["E - R"].captured.main, true, "and made whole")
+	-- An older file (1.3.0): no characters at all.
+	ns = Boot({ db = { welcomed = true, schema = 1, settings = { combat = false }, captured = { main = false } } })
+	eq(ns.OwnSettings(), false, "an older file: shared")
+	eq(ns.settings.combat, false, "its settings kept")
+	eq(ClearViewDB.captured.main, false, "and its captures")
+end)
+
+Scenario("characters: Settings for in the window", function()
+	Login()
+	local ns = Boot({ db = { welcomed = true, settings = { hover = false } } })
+	local controls, buttons = Window(ns)
+	local profile = controls.profile
+	ok(profile ~= nil, "a Settings for choice")
+	eq(profile.text, "All characters", "shows All characters")
+	eq(ns.Options.Texts().profile:GetText(), "Settings for", "its name")
+	M.PickMenu(profile, "This character")
+	eq(ns.OwnSettings(), true, "picking This character gives it its own")
+	eq(profile.text, "This character", "and says so")
+	controls.hover:Click()
+	eq(ClearViewDB.characters[ME].settings.hover, true, "the window changes its own")
+	eq(ClearViewDB.settings.hover, false, "not the shared ones")
+	ok(controls.hover:GetChecked() == true, "and shows its own")
+	M.PickMenu(profile, "All characters")
+	eq(ns.OwnSettings(), false, "back to the shared ones")
+	ok(controls.hover:GetChecked() == false, "the window shows the shared ones at once")
+	Slash("profile character")
+	eq(profile.text, "This character", "follows the slash command")
+	buttons.profileHover:GetScript("OnEnter")(buttons.profileHover)
+	local tip = Tooltip()
+	ok(string.find(tip, "Testchar - Testrealm", 1, true) ~= nil, "the tooltip names the character")
+	ok(string.find(tip, "start as a copy", 1, true) ~= nil, "and says how it starts")
+	buttons.profileHover:GetScript("OnLeave")(buttons.profileHover)
+	-- An older client: a button that switches between the two.
+	Login()
+	ns = Boot({ db = { welcomed = true }, before = M.UseLegacyClient })
+	controls = Window(ns)
+	eq(controls.profile:GetText(), "All characters", "older client: says All characters")
+	controls.profile:Click()
+	eq(ns.OwnSettings(), true, "a click gives it its own")
+	eq(controls.profile:GetText(), "This character", "and says so")
+	controls.profile:Click()
+	eq(ns.OwnSettings(), false, "another click: shared")
+end)
+
+-- ---------------------------------------------------------------------------
 -- Soak: random steps, checked against what should show
 -- ---------------------------------------------------------------------------
 
@@ -3583,6 +3859,13 @@ local function Rng(seed)
 end
 
 
+-- What is captured in the settings in use (the soak switches between the
+-- shared settings and the character's own).
+local soakNs
+local function SoakCaptured()
+	return soakNs and soakNs.profile.captured or ClearViewDB.captured
+end
+
 -- The chat as the doc describes it, kept by the test from what it sent: when
 -- you stopped typing, and the last player's and game's message that the addon
 -- can see (in a watched window, the combat log aside, once the chat has been
@@ -3590,7 +3873,7 @@ end
 local function ChatModel()
 	local c = { everCaptured = false }
 	function c.Note()
-		c.everCaptured = c.everCaptured or ClearViewDB.captured.chatwindows or ClearViewDB.captured.chatbuttons
+		c.everCaptured = c.everCaptured or SoakCaptured().chatwindows or SoakCaptured().chatbuttons
 	end
 	function c.OnLine(frame, how, chatType)
 		c.Note()
@@ -3650,7 +3933,7 @@ local function PointerModel()
 	function p.Update(active)
 		for _, element in ipairs(M.ns.Elements.Units()) do
 			local key = element.key
-			if not active or not ClearViewDB.captured[(element.part or element).key] then
+			if not active or not SoakCaptured()[(element.part or element).key] then
 				p.state[key] = nil
 			elseif PointerOn(element) then
 				p.state[key] = { over = true }
@@ -3696,7 +3979,7 @@ local function KeysModel()
 	local function PartKey(key) return string.match(key, "^(%w+)") end
 	local function Counts(key, testing)
 		local s = M.ns.settings
-		return s.keys and (s.enabled or testing) and ClearViewDB.captured[PartKey(key)] == true
+		return s.keys and (s.enabled or testing) and SoakCaptured()[PartKey(key)] == true
 	end
 	local function Note(key)
 		if PartKey(key) == "gamepad" then
@@ -3772,7 +4055,7 @@ local function HitsModel()
 	local KINDS = { WOUND = true, HEAL = true, ENERGIZE = true }
 	local function Counts(key, testing)
 		local s = M.ns.settings
-		return s.hits and (s.enabled or testing) and not M.combat and ClearViewDB.captured[key] == true
+		return s.hits and (s.enabled or testing) and not M.combat and SoakCaptured()[key] == true
 	end
 	function h.Hit(unit, kind, testing, secret)
 		local key = not secret and PARTS[unit]
@@ -3799,7 +4082,7 @@ end
 -- What a part should show once settled: nil (the game's), 1 or 0. The rule,
 -- written again here from the doc, not from the addon.
 local function Expected(element, s, testing, chat, pointer, keys, hits)
-	if not ClearViewDB.captured[(element.part or element).key] then return nil end
+	if not SoakCaptured()[(element.part or element).key] then return nil end
 	if not s.enabled and not testing then return nil end
 	if M.editMode then return 1 end
 	if pointer and pointer.Holds(element.key, s) then return 1 end
@@ -3823,6 +4106,7 @@ Scenario("soak: random steps, every part where it should be", function()
 	local hits = HitsModel()
 	local wasTyping = false
 	local ns = Boot({ before = function() M.UseGamepad(true) end })
+	soakNs = ns
 	local rnd = Rng(SOAK_SEED)
 	local parts = ns.Elements.List()
 	local elements = ns.Elements.Units()
@@ -3996,6 +4280,12 @@ Scenario("soak: random steps, every part where it should be", function()
 	for step = 1, SOAK_STEPS do
 		local action = rnd(#ACTIONS)
 		ACTIONS[action]()
+		-- Every so often, settings for all characters or this character's own
+		-- (other captures, other settings), outside the random walk so that it
+		-- visits the same states as before.
+		if step % 97 == 0 then
+			ns.SetOwnSettings(not ns.OwnSettings())
+		end
 		chat.Note()
 		-- When your last fight ended (the Calm step ends one too).
 		if wasFighting and not M.combat then chat.combatEnd = M.now end

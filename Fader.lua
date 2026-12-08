@@ -116,7 +116,7 @@ local function Look()
 	end
 	for _, unit in ipairs(ns.Elements.Units()) do
 		local key = unit.key
-		if ns.db.captured[ns.Elements.PartOf(unit).key] then
+		if ns.profile.captured[ns.Elements.PartOf(unit).key] then
 			any = true
 			local hold, left, pressedHold, pressedLeft, hitHold, hitLeft
 			if target ~= nil then
@@ -334,7 +334,7 @@ local function Verify()
 				element.label, tostring(ns.Call(wrong.frame.GetName, wrong.frame) or "a frame"),
 				math.floor(wrong.alpha * 100 + 0.5), math.floor(wrong.expected * 100 + 0.5)))
 		end
-		if key == "main" and ns.db.captured[key] and not ns.Elements.Found(element) and not warned.missingMain then
+		if key == "main" and ns.profile.captured[key] and not ns.Elements.Found(element) and not warned.missingMain then
 			warned.missingMain = true
 			ns.Print("could not find the game's main action bar (MainActionBar), so it cannot be hidden. Please type |cffffd100/cv debug|r and send what it says.")
 		end
@@ -362,7 +362,7 @@ function Fader.Describe(element)
 			ns.IsSecret(forbidden) and "hidden" or tostring(forbidden), type(forbidden))
 	end
 	return string.format("%s: %s; now %s, going to %s; %d frame%s found. %s",
-		element.label, ns.db.captured[ns.Elements.PartOf(element).key] and "captured" or "not captured", tostring(current[element.key]),
+		element.label, ns.profile.captured[ns.Elements.PartOf(element).key] and "captured" or "not captured", tostring(current[element.key]),
 		tostring(wanted[element.key]), #element.found, #element.found == 1 and "" or "s", table.concat(parts, "; "))
 end
 

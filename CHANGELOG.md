@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0 (2026-12-08)
+
+- Settings for all characters, or one: **Settings for** at the top of the settings window (or `/cv profile all` and `/cv profile character`). **All characters** is how it was: every character of your account shares the same settings. **This character** gives the character you are playing its own, starting as a copy of the shared ones; what is captured, when things come back and the minimap button's place then change for it alone. Going back to All characters keeps its own for next time. Reset puts back only the settings in use. The window's size stays the same for all.
+
 ## 1.3.0 (2026-12-08)
 
 - Show on hit or heal: out of combat, a hidden Player frame shows when you are hit, healed, or given mana (or rage or energy) by something, and a hidden Pet Frame when your pet is. Each hides again 5 seconds after the last one (you can change the delay, or turn it off). Health and mana that come back on their own do not count. Only these two frames come back, and only once you have captured them under Unit Frames.
