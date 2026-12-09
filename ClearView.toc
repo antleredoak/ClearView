@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: ClearView
 ## Notes: Hides your action bars, and any other part of the screen you pick, until you need them: in combat, under the pointer, when you press a key, when you are hit or healed, or when you type or get a message.
-## Version: 1.3.0
+## Version: 1.4.0
 ## Author: AntleredOak
 ## X-License: MIT
 ## IconTexture: Interface\AddOns\ClearView\Media\ClearView

@@ -249,6 +249,8 @@ end)
 --              chatStay (seconds it stays after; STAY_CHOICES)
 --   captured   [part key] = true when the part is captured
 --   minimap    the minimap button: angle, hide
+--   characters ["Name - Realm"] = a character's own settings (see "Settings for
+--              all characters, or this character only" below)
 --   window     the settings window's size: width, height (nil: the default)
 --   welcomed   the one-time chat line has been shown
 --   schema     the layout of this table (1)
@@ -305,7 +307,8 @@ end
 
 local SCHEMA = 1
 local DEFAULT_ANGLE = 285 -- the button's place on the minimap's ring, in degrees (dragging it saves another)
-local KNOWN = { settings = true, captured = true, minimap = true, window = true, welcomed = true, schema = true, errors = true }
+local KNOWN = { settings = true, captured = true, minimap = true, characters = true, window = true, welcomed = true, schema = true,
+	errors = true }
 
 -- The settings window's size: the default, and the smallest and largest it may be
 -- dragged to (the smallest still fits everything).
@@ -316,22 +319,19 @@ local function Finite(value)
 	return type(value) == "number" and value == value and value > -math.huge and value < math.huge
 end
 
-local function InitDB()
-	if type(ClearViewDB) ~= "table" then
-		ClearViewDB = {}
-	end
-	local db = ClearViewDB
-	for key in pairs(db) do
-		if not KNOWN[key] then
-			db[key] = nil
+-- The keys of one set of settings: the shared ones at the top of ClearViewDB,
+-- or a character's own in ClearViewDB.characters.
+local PROFILE_KEYS = { "settings", "captured", "minimap" }
+
+-- One set of settings made sound: every setting there, of the right kind and
+-- one of its choices; every part captured or not; the minimap button's place.
+local function RepairProfile(p)
+	for _, key in ipairs(PROFILE_KEYS) do
+		if type(p[key]) ~= "table" then
+			p[key] = {}
 		end
 	end
-	for _, key in ipairs({ "settings", "captured", "minimap", "window", "errors" }) do
-		if type(db[key]) ~= "table" then
-			db[key] = {}
-		end
-	end
-	local s = db.settings
+	local s = p.settings
 	for key in pairs(s) do
 		if ns.DEFAULTS[key] == nil then
 			s[key] = nil
@@ -348,7 +348,7 @@ local function InitDB()
 		end
 	end
 	-- Each part: captured or not; keys for parts this version does not know are dropped.
-	local captured = db.captured
+	local captured = p.captured
 	-- The status bars' older names (1.0): the first holder was mostly experience.
 	-- (The old keys are dropped and odd values repaired just below.)
 	for old, new in pairs({ status1 = "experience", status2 = "reputation" }) do
@@ -366,10 +366,86 @@ local function InitDB()
 			captured[element.key] = element.captured
 		end
 	end
-	if not Finite(db.minimap.angle) then
-		db.minimap.angle = DEFAULT_ANGLE
+	if not Finite(p.minimap.angle) then
+		p.minimap.angle = DEFAULT_ANGLE
 	end
-	db.minimap.hide = db.minimap.hide == true
+	p.minimap.hide = p.minimap.hide == true
+end
+
+-- A copy of a saved value, tables and all (a character's own settings start as
+-- a copy of the shared ones, and must not share tables with them).
+local function Copy(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for k, v in pairs(value) do
+		out[k] = Copy(v)
+	end
+	return out
+end
+
+local function CopyProfile(from, to)
+	for _, key in ipairs(PROFILE_KEYS) do
+		to[key] = Copy(from[key])
+	end
+end
+
+-- The characters' own settings: entries named "Name - Realm", each with
+--   own       true while that character uses its own settings
+--   settings, captured, minimap   its own (kept when it goes back to the
+--             shared ones, for next time)
+local CHARACTER_KEYS = { own = true, settings = true, captured = true, minimap = true }
+
+local function RepairCharacters(db)
+	if type(db.characters) ~= "table" then
+		db.characters = {}
+	end
+	local characters = db.characters
+	for name, entry in pairs(characters) do
+		if type(name) ~= "string" or name == "" or type(entry) ~= "table" then
+			characters[name] = nil
+		else
+			for key in pairs(entry) do
+				if not CHARACTER_KEYS[key] then
+					entry[key] = nil
+				end
+			end
+			entry.own = entry.own == true or nil
+			if type(entry.settings) == "table" or entry.own then
+				-- Its own settings: in use, or kept. Own, but lost (a damaged
+				-- file): it starts again from the shared ones.
+				if type(entry.settings) ~= "table" then
+					CopyProfile(db, entry)
+				end
+				RepairProfile(entry)
+			else
+				entry.captured, entry.minimap = nil, nil
+			end
+			if next(entry) == nil then
+				characters[name] = nil
+			end
+		end
+	end
+end
+
+local function InitDB()
+	if type(ClearViewDB) ~= "table" then
+		ClearViewDB = {}
+	end
+	local db = ClearViewDB
+	for key in pairs(db) do
+		if not KNOWN[key] then
+			db[key] = nil
+		end
+	end
+	for _, key in ipairs({ "window", "errors" }) do
+		if type(db[key]) ~= "table" then
+			db[key] = {}
+		end
+	end
+	RepairProfile(db)
+	RepairCharacters(db)
 	-- The window's size: a number within the limits, or the default (nil).
 	local w = ns.WINDOW
 	for _, dim in ipairs({ { "width", w.minWidth, w.maxWidth }, { "height", w.minHeight, w.maxHeight } }) do
@@ -384,7 +460,65 @@ local function InitDB()
 	db.welcomed = db.welcomed == true or nil
 	db.schema = SCHEMA
 	ns.db = db
-	ns.settings = s
+	ns.UseProfile()
+end
+
+-- ---------------------------------------------------------------------------
+-- Settings for all characters, or this character only
+-- ---------------------------------------------------------------------------
+-- The settings at the top of ClearViewDB (settings, captured, minimap) are
+-- shared by every character on the account. A character can have its own
+-- instead, in ClearViewDB.characters["Name - Realm"]. The first time it takes
+-- them, they start as a copy of the shared ones, so nothing changes on screen
+-- until something is changed; going back to the shared ones keeps its own for
+-- next time. ns.profile is the set in use (ClearViewDB itself, or the
+-- character's entry), and ns.settings its settings.
+
+-- This character's name and realm ("Name - Realm"), or nil while the game has
+-- not said them yet.
+local function CharacterKey()
+	local name = ns.Text(ns.Call(UnitName, "player"))
+	local realm = ns.Text(ns.Call(GetRealmName))
+	if not name or name == "" or not realm or realm == "" then
+		return nil
+	end
+	return name .. " - " .. realm
+end
+
+-- Points ns.profile and ns.settings at the settings in use, and the minimap
+-- button at its place in them.
+function ns.UseProfile()
+	local db = ns.db
+	ns.character = ns.character or CharacterKey()
+	local entry = ns.character and db.characters[ns.character]
+	if entry and entry.own and type(entry.settings) == "table" then
+		ns.profile = entry
+	else
+		ns.profile = db
+	end
+	ns.settings = ns.profile.settings
+	local button = ns.button
+	if button then
+		button.settings = ns.profile.minimap
+		ns.MinimapButton.Place(button)
+		ns.MinimapButton.SetShown(button, not ns.profile.minimap.hide)
+	end
+end
+
+-- Whether this character uses its own settings.
+function ns.OwnSettings()
+	return ns.profile ~= nil and ns.profile ~= ns.db
+end
+
+-- How many characters have their own settings in use (for /cv debug).
+function ns.CountOwnSettings()
+	local n = 0
+	for _, entry in pairs(ns.db.characters) do
+		if entry.own then
+			n = n + 1
+		end
+	end
+	return n
 end
 
 -- ---------------------------------------------------------------------------
@@ -474,7 +608,7 @@ function ns.SetCaptured(key, value)
 	if not ns.Elements.Get(key) then
 		return false
 	end
-	ns.db.captured[key] = value and true or false
+	ns.profile.captured[key] = value and true or false
 	Changed()
 	return true
 end
@@ -495,7 +629,7 @@ function ns.SetGroupCaptured(groupKey, value)
 		return false
 	end
 	for _, element in ipairs(list) do
-		ns.db.captured[element.key] = value and true or false
+		ns.profile.captured[element.key] = value and true or false
 	end
 	Changed()
 	return true
@@ -505,7 +639,7 @@ end
 function ns.GroupCaptured(groupKey)
 	local all, none = true, true
 	for _, element in ipairs(PartsOf(groupKey) or {}) do
-		if ns.db.captured[element.key] then
+		if ns.profile.captured[element.key] then
 			none = false
 		else
 			all = false
@@ -523,7 +657,7 @@ end
 function ns.CountCaptured()
 	local n = 0
 	for _, element in ipairs(ns.Elements.List()) do
-		if ns.db.captured[element.key] then
+		if ns.profile.captured[element.key] then
 			n = n + 1
 		end
 	end
@@ -547,21 +681,51 @@ function ns.SetMinimapShown(shown)
 	if ns.button then
 		ns.MinimapButton.SetShown(ns.button, shown)
 	else
-		ns.db.minimap.hide = not shown
+		ns.profile.minimap.hide = not shown
 	end
 	ns.Options.Refresh()
 end
 
+-- Settings for all characters (own false) or this character only (own true).
+-- The first time a character takes its own, they start as a copy of the
+-- shared ones; going back keeps its own for next time. False while the game
+-- has not said the character's name.
+function ns.SetOwnSettings(own)
+	ns.character = ns.character or CharacterKey()
+	local key = ns.character
+	if not key then
+		return false
+	end
+	local characters = ns.db.characters
+	local entry = characters[key]
+	if own then
+		if not entry then
+			entry = {}
+			characters[key] = entry
+		end
+		if type(entry.settings) ~= "table" then
+			CopyProfile(ns.db, entry)
+		end
+		entry.own = true
+	elseif entry then
+		entry.own = nil
+	end
+	ns.UseProfile()
+	Changed()
+	return true
+end
+
 -- Everything back to how it came: hiding on, the action bars captured, the
--- minimap button back in its place.
+-- minimap button back in its place. Only the settings in use: this
+-- character's own, or the shared ones.
 function ns.ResetSettings()
 	for key, default in pairs(ns.DEFAULTS) do
 		ns.settings[key] = default
 	end
 	for _, element in ipairs(ns.Elements.List()) do
-		ns.db.captured[element.key] = element.captured
+		ns.profile.captured[element.key] = element.captured
 	end
-	ns.db.minimap.angle = DEFAULT_ANGLE
+	ns.profile.minimap.angle = DEFAULT_ANGLE
 	if ns.button then
 		ns.MinimapButton.Place(ns.button)
 	end
@@ -667,7 +831,7 @@ local function CreateButton()
 	ns.button = ns.MinimapButton.Create({
 		name = ns.BUTTON_NAME,
 		label = ns.title,
-		settings = ns.db.minimap,
+		settings = ns.profile.minimap,
 		defaultAngle = DEFAULT_ANGLE,
 		icon = ns.ICON,
 		onClick = function(mouseButton)
@@ -712,6 +876,8 @@ end)
 ns.On("PLAYER_LOGIN", function()
 	if not ns.db then
 		InitDB()
+	elseif not ns.character then
+		ns.UseProfile() -- the character's name was not known yet when the settings were read
 	end
 	ns.ReadCombat()
 	ns.Elements.Init()
@@ -719,6 +885,26 @@ ns.On("PLAYER_LOGIN", function()
 	ns.Fader.Init()
 	CreateButton()
 	started = true
+	if not ns.character then
+		-- The game had not said the character's name yet: it is asked again
+		-- every 2 seconds for a minute, and its own settings (if it has them)
+		-- taken once it answers.
+		local tries = 0
+		local function Ask()
+			tries = tries + 1
+			ns.UseProfile()
+			if ns.character then
+				Changed()
+			elseif tries < 30 then
+				C_Timer.After(2, function()
+					ns.Safe("character", Ask)
+				end)
+			end
+		end
+		C_Timer.After(2, function()
+			ns.Safe("character", Ask)
+		end)
+	end
 	if not ns.db.welcomed then
 		ns.db.welcomed = true
 		C_Timer.After(5, function()
@@ -751,6 +937,7 @@ local function PrintHelp()
 		.. Y("/cv hits stay <seconds>") .. " - how long after")
 	print("  " .. Y("/cv chat") .. " - when a captured chat comes back: " .. Y("typing") .. ", " .. Y("players") .. ", " .. Y("game")
 		.. " " .. Y("on") .. " or " .. Y("off") .. ", " .. Y("stay <seconds>"))
+	print("  " .. Y("/cv profile all") .. " or " .. Y("character") .. " - settings shared by all your characters, or this character's own")
 	print("  " .. Y("/cv minimap on") .. ", " .. Y("off") .. ", " .. Y("/cv status") .. ", " .. Y("/cv reset") .. ", " .. Y("/cv debug") .. " (what to send when something is wrong)")
 end
 
@@ -759,7 +946,7 @@ local function PrintList()
 	for _, category in ipairs(ns.Elements.Categories()) do
 		local parts = {}
 		for _, element in ipairs(category.elements) do
-			local name = ns.db.captured[element.key] and ("|cff40ff40" .. element.key .. "|r") or element.key
+			local name = ns.profile.captured[element.key] and ("|cff40ff40" .. element.key .. "|r") or element.key
 			parts[#parts + 1] = name .. (ns.Elements.Found(element) and "" or " |cff999999(not on screen)|r")
 		end
 		print("  " .. Y(category.key) .. " (" .. category.label .. "): " .. table.concat(parts, ", "))
@@ -874,8 +1061,44 @@ local function ChatLine()
 		OnOff(s.chatTyping), OnOff(s.chatPlayers), OnOff(s.chatGame), ns.StayLabel(s.chatStay))
 end
 
+-- Whose settings are in use, in one line.
+local function ProfileLine()
+	if ns.OwnSettings() then
+		return "Settings: this character's own (" .. Echo(ns.character) .. ")."
+	end
+	return "Settings: shared by all characters."
+end
+
+-- /cv profile: the words for "all characters" (false) and "this character" (true).
+local PROFILE_WORDS = {
+	all = false, allcharacters = false, shared = false, account = false, everyone = false,
+	character = true, thischaracter = true, char = true, me = true, own = true, mine = true,
+}
+
+local function HandleProfile(rest)
+	local own = PROFILE_WORDS[string.lower(string.gsub(rest or "", "[%s%-_]", ""))]
+	if own == nil then
+		ns.Print(ProfileLine() .. " Use " .. Y("/cv profile character") .. " to give this character its own, or "
+			.. Y("/cv profile all") .. " to share them with all your characters.")
+		return
+	end
+	local had = ns.OwnSettings()
+	if not ns.SetOwnSettings(own) then
+		ns.Print("the game has not said this character's name yet. Try again in a moment.")
+		return
+	end
+	if own then
+		ns.Print("this character (" .. Echo(ns.character) .. ") has its own settings" .. (had and "" or ", starting from the shared ones")
+			.. ". Changes now leave your other characters alone; " .. Y("/cv profile all") .. " goes back to the shared ones.")
+	else
+		ns.Print("this character uses the settings shared by all characters" .. (had and (". Its own are kept for "
+			.. Y("/cv profile character") .. ".") or "."))
+	end
+end
+
 local function PrintStatus()
 	ns.Print("version " .. ns.version .. ". Hiding: " .. OnOff(ns.settings.enabled) .. ". Now: " .. ns.Fader.Why() .. ".")
+	print("  " .. ProfileLine() .. " (" .. Y("/cv profile") .. ")")
 	print(string.format("  %s of %d captured (%s lists them). Shown in combat: %s; after a fight they hide %s.", Plural(ns.CountCaptured(), "part"),
 		#ns.Elements.List(), Y("/cv list"), OnOff(ns.settings.combat),
 		ns.settings.combatStay > 0 and ("after " .. ns.StayLabel(ns.settings.combatStay)) or "at once"))
@@ -947,7 +1170,7 @@ local function HandleHits(rest)
 	end
 	ns.SetFlag("hits", onoff)
 	local note = ""
-	if onoff and not ns.db.captured.player and not ns.db.captured.pet then
+	if onoff and not ns.profile.captured.player and not ns.profile.captured.pet then
 		note = " (" .. Y("/cv add player") .. " or " .. Y("/cv add pet") .. " captures the frames it shows.)"
 	end
 	ns.Print("out of combat, the Player frame and Pet Frame show when hit or healed: " .. OnOff(onoff) .. "." .. note)
@@ -1002,6 +1225,8 @@ local function PrintDebug()
 	ns.Print("debug, version " .. ns.version .. ". Hiding " .. OnOff(s.enabled) .. ", running " .. OnOff(ns.Fader.IsRunning())
 		.. ", in combat " .. OnOff(ns.InCombat()) .. ", Edit Mode " .. OnOff(ns.Moments.InEditMode()) .. ".")
 	print("  Now: " .. Echo(ns.Fader.Why()) .. ".")
+	print(string.format("  %s Character: %s; %d with their own settings.", ProfileLine(), Echo(ns.character or "not known yet"),
+		ns.CountOwnSettings()))
 	local typing, typed, player, game, watched = ns.Moments.ChatInfo()
 	local function Ago(seconds)
 		return seconds and string.format("%.1f s ago", seconds) or "not seen"
@@ -1030,7 +1255,7 @@ local function PrintDebug()
 	local controller = type(pad) == "table" and ns.Known(ns.Call(pad.IsVisible, pad)) == true
 	for _, unit in ipairs(ns.Elements.Units()) do
 		local part = ns.Elements.PartOf(unit)
-		local other = unit.category.key ~= "bars" and ns.db.captured[part.key]
+		local other = unit.category.key ~= "bars" and ns.profile.captured[part.key]
 		if unit.key == "main" or (controller and part.key == "gamepad") or (other and others < 5) then
 			if other then
 				others = others + 1
@@ -1113,14 +1338,17 @@ local function HandleSlash(msg)
 	elseif command == "minimap" then
 		local onoff = ReadOnOff(rest)
 		if onoff == nil then
-			ns.Print("the minimap button is " .. OnOff(not ns.db.minimap.hide) .. ". Use " .. Y("/cv minimap on") .. " or " .. Y("off") .. ".")
+			ns.Print("the minimap button is " .. OnOff(not ns.profile.minimap.hide) .. ". Use " .. Y("/cv minimap on") .. " or " .. Y("off") .. ".")
 			return
 		end
 		ns.SetMinimapShown(onoff)
 		ns.Print("minimap button: " .. OnOff(onoff) .. (onoff and "." or ". " .. Y("/cv") .. " still opens the settings."))
+	elseif command == "profile" or command == "profiles" then
+		HandleProfile(rest)
 	elseif command == "reset" then
 		ns.ResetSettings()
-		ns.Print("every setting is back to how it came: hiding on, the action bars captured, shown in combat.")
+		ns.Print("every setting is back to how it came: hiding on, the action bars captured, shown in combat."
+			.. (ns.OwnSettings() and " (This character's own settings; the shared ones are as they were.)" or ""))
 	else
 		ns.Print("unknown command \"" .. Echo(command) .. "\".")
 		PrintHelp()

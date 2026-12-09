@@ -405,7 +405,7 @@ local function Press(frame)
 		return
 	end
 	local unit = ns.Elements.UnitOf(frame)
-	if unit and ns.db.captured[ns.Elements.PartOf(unit).key] then
+	if unit and ns.profile.captured[ns.Elements.PartOf(unit).key] then
 		Note(unit, GetTime())
 		Poke()
 	end
@@ -523,7 +523,7 @@ function Moments.ReadTriggers(now)
 	if ns.Known(ns.Call(mode.IsLeftModifierDown)) or ns.Known(ns.Call(mode.IsRightModifierDown))
 		or ns.Known(ns.Call(mode.IsTargetingModifierDown)) then
 		local unit = ns.Elements.UnitOf(ActiveBar())
-		if unit and ns.db.captured[ns.Elements.PartOf(unit).key] then
+		if unit and ns.profile.captured[ns.Elements.PartOf(unit).key] then
 			Note(unit, now)
 			held[unit.key] = true
 		end
@@ -615,7 +615,7 @@ function Moments.OnUnitCombat(unit, kind)
 	if not word then
 		return
 	end
-	if not s or not s.hits or not Active() or ns.InCombat() or not ns.db.captured[key] then
+	if not s or not s.hits or not Active() or ns.InCombat() or not ns.profile.captured[key] then
 		return
 	end
 	hitAt[key], hitKind[key] = GetTime(), word

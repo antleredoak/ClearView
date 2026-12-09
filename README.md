@@ -31,6 +31,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
   - **on a hit or heal**: out of combat, a hidden **Player** frame shows when you are hit, healed, or given mana (or rage or energy) by something, and a hidden **Pet Frame** when your pet is. It hides again 5 seconds after the last one (you can change the delay). Health and mana that come back on their own do not count;
   - a hidden **chat** shows **while you type** and for 10 seconds **after a new message**. You choose whether player messages, the game's messages (and other addons') or your typing count, and how long it stays.
 - **Test (5 s)** hides the captured parts for five seconds, so you can see what it looks like.
+- **Settings for all characters, or one.** At the top of the settings window, **Settings for** picks **All characters** (the same settings on every character of your account, as before) or **This character**: that character keeps its own, starting as a copy of the shared ones. What is captured, when things come back and the minimap button's place all follow the choice.
 - The settings window is in the game's own style. **Drag its bottom right corner** to make it bigger or smaller; it remembers its size.
 
 ## Install
@@ -64,9 +65,10 @@ Made for **World of Warcraft: Forever** (interface 16001).
 | `/cv hits on`, `off` | Out of combat, the Player frame and Pet Frame show when hit or healed, or not |
 | `/cv hits stay <seconds>` | How long they stay after the last hit or heal: 2, 3, 5, 10 or 20 |
 | `/cv chat` | What brings a captured chat back: `typing`, `players`, `game` with `on` or `off`, and `stay <5, 10, 20, 30 or 60>` |
+| `/cv profile all`, `character` | Settings shared by all your characters, or this character's own |
 | `/cv minimap on`, `off` | Shows or hides the minimap button |
 | `/cv status` | What is hiding now, and why |
-| `/cv reset` | Every setting back to how it came |
+| `/cv reset` | Every setting back to how it came (the settings in use: this character's own, or the shared ones) |
 | `/cv debug` | What to send when something is wrong |
 | `/cv help` | The list of commands |
 
@@ -83,7 +85,7 @@ Made for **World of Warcraft: Forever** (interface 16001).
 
 ## Privacy
 
-ClearView saves only its own settings, account-wide, in `ClearViewDB` in your SavedVariables folder: which parts are captured, the settings, where the minimap button sits, the settings window's size, and the last 20 errors it met (for `/cv debug`). It sends nothing anywhere: no chat messages, no addon messages, no network.
+ClearView saves only its own settings, account-wide, in `ClearViewDB` in your SavedVariables folder: which parts are captured, the settings, where the minimap button sits, the same again for each character that has its own (under its name and realm), the settings window's size, and the last 20 errors it met (for `/cv debug`). It sends nothing anywhere: no chat messages, no addon messages, no network.
 
 ## Development
 

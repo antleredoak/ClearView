@@ -6,7 +6,8 @@
 -- clicking the minimap button or with /cv.
 --
 --   above the list   the switch: "Hiding: ON" or "OFF" (as the minimap
---                    button's right-click), and the version
+--                    button's right-click); "Settings for": all characters,
+--                    or this character only; and the version
 --   the list         three columns of groups; a group's box captures or lets go
 --                    of all its parts; a part the game has not put on screen is
 --                    named in grey
@@ -44,6 +45,7 @@ local GRIP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-" -- the game's resize
 local columnX, columnWidth = {}, 0 -- each column's left edge in the inset, and their width (from the window's width)
 local GROUP_ROW, PART_ROW, GROUP_GAP = 24, 20, 6
 local STAY_ROW, STAY_WIDTH = 26, 80 -- a row with a choice of seconds ("Stays for"), and the choice's width
+local PROFILE_WIDTH = 130 -- "Settings for": All characters, This character
 local BOX = 22 -- the size of a tick box in the list
 -- Which groups each column holds (the last one also holds Settings).
 local COLUMNS = {
@@ -68,7 +70,7 @@ local hitRows = {} -- "Show on hit or heal" and its "Hides after" (grey while ne
 local dimRows = {} -- rows that do nothing while another setting is off: row.dimWhen(), row.dimNote
 local chatTitle -- the "Hidden chat comes back" title (stays gold)
 local columnsUsed = {} -- [column] = pixels used from the inset's top
-local statusText, versionText, masterText, countText, testButton
+local statusText, versionText, masterText, countText, testButton, profileText
 local hovered, sinceHover, sinceStatus = nil, 0, 0
 
 -- Which of the game's newer templates this client had (for tests and diagnosis).
@@ -230,7 +232,7 @@ end
 local function PartRow(column, y, element)
 	local row = NewRow(column, y, PART_ROW, 14, element.label, element.tip, "GameFontHighlight")
 	AddBox(row, 14, Checkbox(row, "part:" .. element.key, BOX - 2, function()
-		return ns.db.captured[element.key] == true
+		return ns.profile.captured[element.key] == true
 	end, function(value)
 		ns.SetCaptured(element.key, value)
 	end))
@@ -304,6 +306,69 @@ local function ChoiceControl(parent, key)
 	return dropdown
 end
 
+-- "Settings for": all characters, or this character only. The game's dropdown,
+-- or on an older client a button that switches between the two.
+local PROFILE_LABELS = { all = "All characters", character = "This character" }
+
+local function ProfileWord()
+	return ns.OwnSettings() and "character" or "all"
+end
+
+local function ChooseProfile(word)
+	if not ns.SetOwnSettings(word == "character") then
+		ns.Print("the game has not said this character's name yet. Try again in a moment.")
+	end
+end
+
+local function ProfileControl(parent)
+	local dropdown = TryFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+	if dropdown and type(dropdown.SetupMenu) == "function" and type(dropdown.GenerateMenu) == "function" then
+		Options.modern.dropdown = true
+		dropdown:SetWidth(PROFILE_WIDTH)
+		dropdown:SetupMenu(function(_, root)
+			for _, word in ipairs({ "all", "character" }) do
+				root:CreateRadio(PROFILE_LABELS[word], function(value)
+					return ProfileWord() == value
+				end, function(value)
+					ns.Safe("options", ChooseProfile, value)
+				end, word)
+			end
+		end)
+		dropdown.refresh = function(self)
+			if not (type(self.IsMenuOpen) == "function" and self:IsMenuOpen()) then
+				self:GenerateMenu()
+			end
+		end
+	else
+		if dropdown then
+			dropdown:Hide()
+		end
+		local function ShowChoice(button)
+			button:SetText(PROFILE_LABELS[ProfileWord()])
+		end
+		dropdown = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+		dropdown:SetSize(PROFILE_WIDTH, 22)
+		dropdown:SetScript("OnClick", function(self)
+			ClickSound()
+			ns.Safe("options", ChooseProfile, ProfileWord() == "all" and "character" or "all")
+			ShowChoice(self)
+		end)
+		dropdown.refresh = ShowChoice
+	end
+	controls.profile = dropdown
+	return dropdown
+end
+
+local function ProfileTooltip(self)
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	GameTooltip:SetText("Settings for", 1, 1, 1)
+	GameTooltip:AddLine("All characters: every character on this account has the same settings: what is captured, when it comes back, the minimap button.", 1, 0.82, 0, true)
+	GameTooltip:AddLine("This character: " .. (ns.character and ns.Echo(ns.character) or "this character")
+		.. " keeps its own. The first time, they start as a copy of the shared ones; going back to All characters keeps them for next time.", 1, 0.82, 0, true)
+	GameTooltip:AddLine("The window's size is the same for all.", 0.6, 0.6, 0.6, true)
+	GameTooltip:Show()
+end
+
 -- Marks a row that does nothing while another setting is off: grey then
 -- (unless it keeps its colour, a title), with a note in its tooltip.
 local function DimWhen(row, list, when, note, keepColor)
@@ -322,7 +387,7 @@ local CHAT_NOTE = "The chat is not captured now, so it never hides: tick Chat wi
 
 -- Whether neither frame a hit or heal brings back is captured.
 local function HitFramesNotCaptured()
-	return not ns.db.captured.player and not ns.db.captured.pet
+	return not ns.profile.captured.player and not ns.profile.captured.pet
 end
 local HIT_FRAMES_NOTE = "Neither Player nor Pet Frame is captured (under Unit Frames), so a hit or heal brings nothing back."
 
@@ -445,7 +510,7 @@ local function BuildList()
 	SettingRow(column, y, "minimap", "Minimap button",
 		"The button on the minimap: click it for this window, right-click it to turn hiding on or off. /cv does the same.",
 		function()
-			return not ns.db.minimap.hide
+			return not ns.profile.minimap.hide
 		end, ns.SetMinimapShown)
 	y = y - PART_ROW
 
@@ -658,6 +723,23 @@ local function Build()
 	versionText = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
 	versionText:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -14, -36)
 	versionText:SetText("v" .. tostring(ns.version))
+	-- Left of the version: whose settings these are.
+	local profile = ProfileControl(panel)
+	profile:SetPoint("RIGHT", versionText, "LEFT", -12, 0)
+	profileText = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+	profileText:SetPoint("RIGHT", profile, "LEFT", -6, 0)
+	profileText:SetText("Settings for")
+	local profileHover = CreateFrame("Frame", nil, panel)
+	profileHover:SetPoint("TOPLEFT", profileText, "TOPLEFT", -4, 6)
+	profileHover:SetPoint("BOTTOMRIGHT", profileText, "BOTTOMRIGHT", 4, -6)
+	profileHover:EnableMouse(true)
+	profileHover:SetScript("OnEnter", ProfileTooltip)
+	profileHover:SetScript("OnLeave", function(self)
+		if GameTooltip:IsOwned(self) then
+			GameTooltip:Hide()
+		end
+	end)
+	buttons.profileHover = profileHover
 
 	BuildList()
 
@@ -764,7 +846,7 @@ function Options.Refresh()
 	for _, row in pairs(groupRows) do
 		local n = 0
 		for _, element in ipairs(row.category.elements) do
-			if ns.db.captured[element.key] then
+			if ns.profile.captured[element.key] then
 				n = n + 1
 			end
 		end
@@ -812,8 +894,8 @@ end
 -- Every tick box, by its key ("enabled", "combat", "hover", "keys", "hits", "minimap",
 -- "chatTyping", "chatPlayers", "chatGame", "part:<part>", "group:<group>",
 -- "group:all"), the choices of seconds ("combatStay", "hoverStay", "keyStay", "hitStay", "chatStay":
--- a dropdown, or on an older client a button), and the buttons, by name (for
--- tests and diagnosis).
+-- a dropdown, or on an older client a button), "profile" (Settings for), and
+-- the buttons, by name (for tests and diagnosis).
 function Options.Controls()
 	return controls, buttons
 end
@@ -857,5 +939,5 @@ end
 
 -- The lines of text the window writes itself (for tests and diagnosis).
 function Options.Texts()
-	return { status = statusText, version = versionText, master = masterText, count = countText }
+	return { status = statusText, version = versionText, master = masterText, count = countText, profile = profileText }
 end
